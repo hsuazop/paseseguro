@@ -48,13 +48,13 @@ const readJSON = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFE
   if (!badging.includes(`application-label:'${twa.name}'`)) throw new Error('Unexpected APK application name.');
   if (!badging.includes(`versionCode='${identity.versionCode}'`)) throw new Error('Unexpected APK version code.');
   const output = path.join(root, 'outputs/android');
-  const file = path.join(output, `ResidenciaSegura-${identity.version}.apk`);
+  const file = path.join(output, `Residencial Segura-${identity.version}.apk`);
   fs.copyFileSync(signed, file);
   fs.writeFileSync(path.join(output, 'signature-verification.txt'), verification);
   fs.writeFileSync(path.join(output, 'apk-details.txt'), badging);
   const report = { apk: file, packageId: identity.packageId, version: identity.version, versionCode: identity.versionCode, bytes: fs.statSync(file).size, apkSha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), certificateSha256: identity.fingerprint, signatureVerified: true, zipAlignmentVerified: true, minimumAndroidApi: badging.match(/sdkVersion:'(\d+)'/)?.[1], targetAndroidApi: badging.match(/targetSdkVersion:'(\d+)'/)?.[1] };
   const bundle = path.join(project, 'app/build/outputs/bundle/release/app-release.aab');
-  const bundleOutput = path.join(output, `ResidenciaSegura-${identity.version}.aab`);
+  const bundleOutput = path.join(output, `Residencial Segura-${identity.version}.aab`);
   fs.copyFileSync(bundle, bundleOutput);
   await run(path.join(tools.JdkDirectory, 'bin/jarsigner.exe'), ['-keystore', signing.keystorePath, '-storepass:env', 'PASESEGURO_KEYSTORE_PASSWORD', '-keypass:env', 'PASESEGURO_KEY_PASSWORD', bundleOutput, signing.alias], true);
   const bundleVerification = await run(path.join(tools.JdkDirectory, 'bin/jarsigner.exe'), ['-verify', bundleOutput], true);
@@ -62,6 +62,7 @@ const readJSON = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFE
   report.aab = bundleOutput;
   report.aabSha256 = crypto.createHash('sha256').update(fs.readFileSync(bundleOutput)).digest('hex');
   report.aabSignatureVerified = true;
+  fs.writeFileSync(path.join(output, 'build-identity.json'), JSON.stringify(identity, null, 2));
   fs.writeFileSync(path.join(output, 'build-report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });

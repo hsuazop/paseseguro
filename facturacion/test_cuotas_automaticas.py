@@ -65,23 +65,23 @@ class CuotasAutomaticasTests(TestCase):
             call_command('sincronizar_cuotas', stdout=StringIO())
         self.assertTrue(CuotaMensual.objects.filter(anio=2027, mes=1, monto_original=500).exists())
 
-    def test_pago_anticipado_sin_limite_de_anios_precreados(self):
+    def test_anticipo_no_puede_omitir_el_mes_pendiente(self):
         response = self.enviar(anio=2032, mes=5)
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(ComprobantePago.objects.get().cuotas.get().anio, 2032)
+        self.assertIn('mes', response.context['form'].errors)
+        self.assertFalse(ComprobantePago.objects.exists())
 
     def test_archivo_invalido_no_crea_cuota_anticipada(self):
         response = self.enviar(anio=2032, mes=5, archivo=SimpleUploadedFile('archivo.exe', b'no permitido'))
         self.assertIn('archivo', response.context['form'].errors)
         self.assertFalse(CuotaMensual.objects.filter(anio=2032, mes=5).exists())
 
-    def test_sin_tarifa_no_afecta_otra_residencial(self):
+    def test_usa_tarifa_predeterminada_de_otra_residencial(self):
         otra = Colonia.objects.create(nombre='Sin tarifa')
         persona = Responsable.objects.create(nombre_completo='Otra persona', identidad='0801888888888')
         Casa.objects.create(colonia=otra, codigo='001', responsable_actual=persona)
         call_command('sincronizar_cuotas', stdout=StringIO(), stderr=StringIO())
         self.assertTrue(CuotaMensual.objects.filter(colonia=self.colonia, mes=11).exists())
-        self.assertFalse(CuotaMensual.objects.filter(colonia=otra).exists())
+        self.assertEqual(CuotaMensual.objects.get(colonia=otra).monto_original, 700)
 
     def test_cambiar_tarifa_conserva_historial_y_aplica_a_nuevos_meses(self):
         anterior = asegurar_cuota(casa=self.casa, anio=2026, mes=10)
@@ -104,12 +104,22 @@ class CuotasAutomaticasTests(TestCase):
         self.assertEqual(CuotaMensual.objects.count(), 1)
         self.assertFalse(ComprobantePago.objects.exists())
 
-    def test_sin_tarifa_muestra_causa_y_no_crea_comprobante(self):
+    def test_administrador_configura_solo_su_cuota_predeterminada(self):
         self.tarifa.delete()
-        response = self.enviar()
-        self.assertContains(response, 'aún no tiene una cuota de vigilancia configurada')
-        self.assertFalse(CuotaMensual.objects.exists())
-        self.assertFalse(ComprobantePago.objects.exists())
+        guardada = asegurar_cuota(casa=self.casa, anio=2026, mes=9)
+        tesorero = User.objects.create_user("tesorero", rol="TESORERO")
+        UsuarioColonia.objects.create(usuario=tesorero, colonia=self.colonia)
+        self.client.force_login(tesorero)
+        self.assertEqual(self.client.post(reverse('cuota_predeterminada', args=[self.colonia.pk]), {'cuota_predeterminada': 650}).status_code, 403)
+        admin = User.objects.create_user("administrador-tarifas", rol="ADMINISTRADOR")
+        UsuarioColonia.objects.create(usuario=admin, colonia=self.colonia)
+        self.client.force_login(admin)
+        otra = Colonia.objects.create(nombre="Otra residencial")
+        self.assertEqual(self.client.post(reverse('cuota_predeterminada', args=[otra.pk]), {'cuota_predeterminada': 300}).status_code, 404)
+        self.assertEqual(self.client.post(reverse('cuota_predeterminada', args=[self.colonia.pk]), {'cuota_predeterminada': 650}).status_code, 302)
+        self.assertEqual(asegurar_cuota(casa=self.casa, anio=2027, mes=1).monto_original, 650)
+        guardada.refresh_from_db()
+        self.assertEqual(guardada.monto_original, 700)
 
     def test_unica_cuota_por_persona_incluso_con_dos_casas(self):
         otra = Casa.objects.create(colonia=self.colonia, codigo='002', responsable_actual=self.persona)

@@ -1,13 +1,29 @@
 from io import StringIO
 from pathlib import Path
+from runpy import run_path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from django.conf import settings
+from django.core.mail import EmailMessage
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.contrib.staticfiles import finders
 from django.urls import reverse
 from django.template.loader import render_to_string
+
+
+class RemitenteCorreoTests(SimpleTestCase):
+    def test_nombre_de_remitente_y_buzon_configurado(self):
+        for configurado in ("avisos@example.com", "Notificaciones <avisos@example.com>"):
+            with self.subTest(configurado=configurado), patch.dict("os.environ", {"DEFAULT_FROM_EMAIL": configurado}):
+                remitente = run_path(str(settings.BASE_DIR / "myproject" / "settings.py"))["DEFAULT_FROM_EMAIL"]
+                with self.settings(DEFAULT_FROM_EMAIL=remitente):
+                    encabezado = EmailMessage("Prueba", "Mensaje", to=["usuario@example.com"]).message()["From"]
+                self.assertEqual(len(encabezado.addresses), 1)
+                self.assertEqual(encabezado.addresses[0].display_name, "Residencial Segura")
+                self.assertEqual(encabezado.addresses[0].addr_spec, "avisos@example.com")
 
 
 class ErrorPresentationTests(SimpleTestCase):
@@ -22,6 +38,26 @@ class ErrorPresentationTests(SimpleTestCase):
         response = Client(enforce_csrf_checks=True).post(reverse('login'), {})
         self.assertContains(response, 'Abrir formulario nuevamente', status_code=403)
         self.assertNotContains(response, 'CSRF verification failed', status_code=403)
+
+    def test_rechazo_al_enviar_comprobante_muestra_codigo_del_registro(self):
+        from django.test import Client
+
+        ruta = reverse("comprobante_enviar", args=[1])
+        navegador = Client(enforce_csrf_checks=True)
+        with self.assertLogs("core.errors", level="WARNING") as registro:
+            respuesta = navegador.post(ruta, {})
+        codigo = respuesta.context["codigo_soporte"]
+        self.assertRegex(codigo, r"^[A-F0-9]{12}$")
+        self.assertContains(respuesta, codigo, status_code=403)
+        self.assertContains(respuesta, f'href="{ruta}"', status_code=403)
+        self.assertIn(f"codigo={codigo} motivo=cookie_ausente", registro.output[0])
+
+        navegador.get(reverse("login"))
+        with self.assertLogs("core.errors", level="WARNING") as registro:
+            respuesta = navegador.post(ruta, {"comentario": "dato-privado-prueba"})
+        self.assertContains(respuesta, "Este intento no guardó el comprobante", status_code=403)
+        self.assertIn("motivo=token_ausente", registro.output[0])
+        self.assertNotIn("dato-privado-prueba", registro.output[0])
 
     def test_resumen_escapa_errores_y_enlaza_campos(self):
         from django import forms

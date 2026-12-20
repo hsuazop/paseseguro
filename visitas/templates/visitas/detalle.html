@@ -1,7 +1,28 @@
 {% extends 'portal/base_portal.html' %}
+{% load static %}
 {% block title %}Acceso de visita{% endblock %}
 {% block content %}
 <div class="resident-page-head"><a href="{% url 'visitas_lista' casa.id %}"><i class="bi bi-arrow-left"></i></a><div><h1>{{ visita.nombre_visitante }}</h1><p>Acceso programado</p></div></div>
-<div class="resident-card text-center"><div id="qrcode" class="qr-box"></div><h2 class="h5 mt-3 mb-1">Clave {{ visita.clave_acceso }}</h2><p class="text-muted small">{{ visita.fecha_inicio|date:'d/m/Y H:i' }}{% if visita.fecha_fin %} al {{ visita.fecha_fin|date:'d/m/Y H:i' }}{% endif %}</p><div class="row g-2 text-start visit-meta"><div class="col-6"><span>Personas</span><strong>{{ visita.max_personas }}</strong></div><div class="col-6"><span>Usos</span><strong>{{ visita.usos_actuales }} / {{ visita.max_usos }}</strong></div></div><button class="btn btn-primary btn-lg w-100 mt-3" type="button" id="shareBtn"><i class="bi bi-share-fill me-2"></i>Compartir acceso</button>{% if visita.activa %}<form method="post" action="{% url 'visita_cancelar' casa.id visita.id %}" class="mt-2" onsubmit="return confirm('¿Cancelar este acceso?')">{% csrf_token %}<button class="btn btn-outline-danger w-100" type="submit">Cancelar acceso</button></form>{% endif %}</div>
+{% url 'tarjeta_visita' visita.token_publico as imagen_pase %}
+<div class="resident-card text-center">
+  <img src="{{ imagen_pase }}" width="310" class="img-fluid" alt="Pase con QR para {{ visita.nombre_visitante }}. {{ casa.colonia.nombre }}, casa {{ casa.codigo }}. Fecha {{ visita.fecha_inicio|date:'d/m/Y H:i' }}. Personas autorizadas: {{ visita.max_personas }}. {% if visita.vigente %}Acceso vigente.{% else %}Acceso no vigente.{% endif %}">
+  <div class="row g-2 mt-2 text-start visit-meta"><div class="col-6"><span>Clave de acceso</span><strong>{{ visita.clave_acceso }}</strong></div><div class="col-6"><span>Usos</span><strong>{{ visita.usos_actuales }} / {{ visita.max_usos }}</strong></div></div>
+  {% if visita.fecha_fin %}<p class="text-muted small mt-2 mb-0">Fin del pase {{ visita.fecha_fin|date:'d/m/Y H:i' }}</p>{% endif %}
+  <button class="btn btn-primary btn-lg w-100 mt-3" type="button" id="shareBtn" hidden>
+    <i class="bi bi-share-fill me-2" aria-hidden="true"></i>Compartir pase con QR
+  </button>
+  <a href="{{ imagen_pase }}" download="pase-visita-{{ visita.pk }}.png" id="descargarQr" class="btn btn-outline-primary w-100 mt-2">
+    <i class="bi bi-download me-2" aria-hidden="true"></i>Descargar pase con QR
+  </a>
+  <p class="small text-muted mb-0" role="status" id="estadoCompartirQr"></p>
+  {% if visita.activa %}<form method="post" action="{% url 'visita_cancelar' casa.id visita.id %}" class="mt-2" onsubmit="return confirm('¿Cancelar este acceso?')">{% csrf_token %}<button class="btn btn-outline-danger w-100" type="submit">Cancelar acceso</button></form>{% endif %}
+</div>
+<section id="ingresos" class="resident-card my-3">
+  <h2 class="h5">Ingresos registrados</h2>
+  {% for ingreso in visita.accesos.all %}
+    <div>{{ ingreso.created_at|date:'d/m/Y' }} a las {{ ingreso.created_at|date:'H:i' }}</div>
+  {% empty %}<p class="mb-0">Tu visita aún no ha ingresado.</p>{% endfor %}
+</section>
+{% if user.rol == 'RESIDENTE' %}{% include 'visitas/activar_avisos.html' %}{% endif %}
 {% endblock %}
-{% block scripts %}<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>{{ acceso_url|json_script:"access-url" }}<script>const url=JSON.parse(document.getElementById('access-url').textContent);new QRCode(document.getElementById('qrcode'),{text:url,width:220,height:220,colorDark:'#103a5f'});document.getElementById('shareBtn').addEventListener('click',async()=>{if(navigator.share){await navigator.share({title:'Acceso de visita',text:'Acceso para {{ visita.nombre_visitante|escapejs }}. Clave {{ visita.clave_acceso }}',url:url});}else{await navigator.clipboard.writeText(url);alert('Enlace copiado.');}});</script>{% endblock %}
+{% block scripts %}<script src="{% static 'visitas/compartir-qr.js' %}?v=2" defer></script>{% endblock %}

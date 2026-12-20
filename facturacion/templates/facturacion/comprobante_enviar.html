@@ -1,27 +1,49 @@
 {% extends 'portal/base_portal.html' %}
+{% load app_tags static %}
 {% block title %}Enviar comprobante{% endblock %}
+{% block estilos %}<link rel="stylesheet" href="{% static 'core/conceptos-pago.css' %}?v=8">{% endblock %}
 {% block content %}
 <div class="resident-page-head">
   <a href="{% url 'mi_cuenta_casa' casa.id %}" aria-label="Volver a mi cuenta"><i class="bi bi-arrow-left" aria-hidden="true"></i></a>
-  <div><h1>Enviar comprobante</h1><p>Casa {{ casa.codigo }}</p></div>
+  <div><h1>Enviar comprobante</h1><p>Vivienda {{ casa.codigo }}</p></div>
 </div>
 <div class="resident-card">
-  <p class="mb-3">Selecciona el año y mes que estás pagando y adjunta tu comprobante.</p>
+{% cuota_vivienda casa %}
+  <p class="mb-3">Selecciona los meses que estás pagando y adjunta un solo comprobante.</p>
+  <div class="alert alert-info mb-3">
+    {% if form.calendario.primero > form.calendario.actual %}
+      Estás al día. Tu próximo mes de pago es <strong>{{ form.primer_mes_de_pago }}</strong>.
+    {% else %}
+      Tu mes pendiente de pago más antiguo es <strong>{{ form.primer_mes_de_pago }}</strong>.
+    {% endif %}
+    Cuando tesorería apruebe tu comprobante, el pago se aplicará primero a ese mes. Si queda un remanente, se aplicará a los siguientes meses seleccionados en orden.
+  </div>
   <form method="post" enctype="multipart/form-data" novalidate>
     {% csrf_token %}
+    <div id="selector-meses" class="mb-3" hidden>
+      {{ form.periodos }}
+      <p class="mb-2">Período en curso <strong id="periodo-actual"></strong></p>
+      <button type="button" class="btn btn-outline-primary" id="abrir-meses" aria-haspopup="dialog">Seleccionar meses</button>
+      <div class="mt-2" id="meses-elegidos" aria-live="polite"></div>
+      <div class="form-text">Podés abonar una parte del último mes seleccionado.</div>
+      {{ form.periodos.errors }}
+    </div>
     <div class="row g-3 mb-3">
       {% for field in form %}
-      <div class="{% if field.name == 'anio' or field.name == 'mes' %}col-6{% else %}col-12{% endif %}">
+      {% if field.name != 'periodos' %}
+      <div {% if field.name == 'anio' or field.name == 'mes' %}data-periodo-simple class="col-6"{% else %}class="col-12"{% endif %}>
         <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
         {{ field }}
         {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
         {% for error in field.errors %}<div class="text-danger small mt-1" role="alert">{{ error }}</div>{% endfor %}
       </div>
+      {% endif %}
       {% endfor %}
     </div>
-    <p class="text-muted small">Tesorería revisará tu comprobante antes de aplicar el pago.</p>
     <button class="btn btn-primary btn-lg w-100" type="submit"><i class="bi bi-send-fill me-2" aria-hidden="true"></i>Enviar para revisión</button>
     <a class="btn btn-light w-100 mt-2" href="{% url 'comprobantes_residente' casa.id %}">Ver enviados</a>
   </form>
 </div>
+{% include 'facturacion/selector_dialogo.html' %}
 {% endblock %}
+{% block scripts %}<script src="{% static 'core/seleccionar-meses.js' %}?v=8" defer></script>{% endblock %}

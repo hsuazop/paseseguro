@@ -1,14 +1,16 @@
 # Preparación de Google Play
 
-Estado: compilación de lanzamiento preparada, todavía no enviada a Play Console.
+Flutter 2.0.0 se distribuye por instalación directa. La publicación en Play Console sigue pendiente. Antes de subir una versión, generá el AAB del cliente Flutter, verificá la firma y actualizá las capturas y la declaración de seguridad de datos según la versión final.
+
+El inventario que sigue corresponde a la versión anterior de Android.
 
 ## Archivos
 
-- AAB firmado: `outputs/android/ResidenciaSegura-1.2.0.aab`.
-- APK firmado para prueba directa: `outputs/android/ResidenciaSegura-1.2.0.apk`.
-- Identificador: `com.paseseguro.app`. Versión 1.2.0, código 4.
+- Subir `outputs/android/Residencial Segura-1.3.1.aab` a la pista de pruebas internas.
+- Instalar `outputs/android/Residencial Segura-1.3.1.apk` para la prueba directa.
+- Se mantiene el identificador `com.paseseguro.app`. Versión 1.3.1, código 7.
 - Android mínimo API 24, objetivo API 36.
-- `outputs/android/play`: icono, gráfico y capturas con datos sintéticos.
+- Usar los recursos de `output/Google Play`. El antiguo directorio `outputs/android/play` incluye la marca anterior y debe quedar fuera de la ficha.
 - `outputs/android/build-report.json`: hashes y comprobaciones de firma.
 - No cargar el keystore, contraseñas ni claves VAPID en la ficha pública.
 
@@ -27,6 +29,8 @@ de cada persona y la residencial correspondiente.
 Los residentes pueden consultar su estado de cuenta, enviar comprobantes,
 registrar visitas y acceder a comunicados, solicitudes, documentos,
 clasificados y reservaciones de áreas comunes disponibles en su residencial.
+Pueden activar notificaciones de Android para ingresos de visitas, pagos,
+comunicados, respuestas de administración y decisiones sobre reservas.
 
 Tesorería revisa comprobantes y registra pagos. El personal de acceso cuenta con
 registro de entradas y salidas vehiculares e historial de movimientos.
@@ -62,11 +66,12 @@ declaración ya aprobada.
 | Datos de visitantes y vehículos | Registro de visitas y movimientos |
 | Montos, períodos y soportes de pago | Revisión de cuotas y comprobantes |
 | Mensajes y archivos enviados | Solicitudes y comunicación comunitaria |
-| Endpoint push y claves de suscripción | Entrega de notificaciones por sesión |
+| Token de FCM e identificadores de instalación, tipo y entrega | Notificaciones nativas en Android |
+| Endpoint web y claves de suscripción | Entrega por sesión en navegadores compatibles |
 | Estado y responsable de atención del SOS | Seguimiento operativo de la alerta |
 
 La casa corresponde a una dirección registrada, no a geolocalización GPS en vivo.
-El alojamiento y los proveedores Web Push participan en el procesamiento técnico.
+El alojamiento, Firebase Cloud Messaging y los proveedores Web Push participan en el procesamiento técnico.
 Determinar las declaraciones de recopilación, compartición y eliminación según
 los contratos, prácticas efectivas y definiciones de Google Play.
 

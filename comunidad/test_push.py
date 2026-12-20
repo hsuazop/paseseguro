@@ -32,10 +32,45 @@ class SOSPushTests(TestCase):
         encolar(self.alerta)
         self.assertFalse(EntregaSOS.objects.exists())
 
-    def test_residente_no_puede_suscribirse_ni_leer_alertas(self):
+    def test_residente_puede_activar_avisos_de_visita_y_sigue_sin_acceso_a_sos(self):
         self.client.force_login(self.residente)
-        self.assertEqual(self.client.post('/push/suscribir/',self.payload,content_type='application/json').status_code,403)
+        self.assertEqual(self.client.post('/push/suscribir/',self.payload,content_type='application/json').status_code,200)
+        encolar(self.alerta)
+        self.assertFalse(EntregaSOS.objects.exists())
         self.assertEqual(self.client.get(f'/guardia/sos/{self.alerta.pk}/datos/').status_code,403)
+
+    @override_settings(WEBPUSH_PRIVATE_KEY='test', WEBPUSH_PUBLIC_KEY='test', WEBPUSH_SUBJECT='mailto:test@example.com')
+    @patch('pywebpush.webpush')
+    def test_sos_del_residente_solo_notifica_a_su_colonia(self, send):
+        otro_guardia = User.objects.create_user('guardia_b', rol='GUARDIA')
+        UsuarioColonia.objects.create(usuario=otro_guardia, colonia=self.otra)
+        otro_cliente = Client()
+        otro_cliente.force_login(otro_guardia)
+        payload = {**self.payload, 'endpoint': self.payload['endpoint'] + '-b'}
+        self.assertEqual(otro_cliente.post('/push/suscribir/', payload, content_type='application/json').status_code, 200)
+
+        self.client.force_login(self.residente)
+        response = self.client.post(f'/mi-cuenta/{self.casa.pk}/sos/', {'mensaje': 'Prueba', 'colonia': self.otra.pk})
+        self.assertEqual(response.status_code, 302)
+        entrega = EntregaSOS.objects.get()
+        self.assertEqual(entrega.alerta.colonia, self.colonia)
+        self.assertEqual(entrega.suscripcion.usuario, self.guardia)
+        procesar_lote()
+        send.assert_called_once()
+        self.assertEqual(send.call_args.kwargs['subscription_info']['endpoint'], self.payload['endpoint'])
+        bandeja = '/guardia/sos/?format=json'
+        self.assertIn(entrega.alerta_id, [a['id'] for a in self.guard.get(bandeja).json()['alertas']])
+        self.assertEqual(otro_cliente.get(bandeja).json()['alertas'], [])
+
+    @override_settings(WEBPUSH_PRIVATE_KEY='test', WEBPUSH_PUBLIC_KEY='test', WEBPUSH_SUBJECT='mailto:test@example.com')
+    @patch('pywebpush.webpush')
+    def test_reasignacion_antes_del_envio_cancela_entrega(self, send):
+        encolar(self.alerta)
+        self.asignacion.colonia = self.otra
+        self.asignacion.save()
+        procesar_lote()
+        send.assert_not_called()
+        self.assertEqual(EntregaSOS.objects.get().estado, 'CANCELADA')
 
     def test_endpoint_arbitrario_es_rechazado(self):
         for url in ['http://127.0.0.1/','https://attacker.test/','https://fcm.googleapis.com.attacker.test/','https://fcm.googleapis.com:123/']:

@@ -1,0 +1,15 @@
+﻿#estado-carga, .resultado-solicitud {
+  box-sizing: border-box; position:fixed; inset:0; margin:auto;
+  width:min(24rem, calc(100vw - 2rem)); max-height:85dvh; overflow:auto;
+  border:1px solid #d7e1eb; border-radius:1.1rem; background:white; color:#18364e;
+  box-shadow:0 16px 65px #102a4350; text-align:center; padding:1.8rem;
+  font:400 1rem/1.5 system-ui,sans-serif;
+}
+#estado-carga::backdrop, .resultado-solicitud::backdrop { background:rgb(14 33 51 / 55%); }
+#estado-carga h2,.resultado-solicitud h2 {font:650 1.15rem/1.35 system-ui,sans-serif;color:#153b63;margin:.7rem 0;}
+#estado-carga p,.resultado-solicitud p {margin:0;white-space:pre-line;overflow-wrap:anywhere;}
+#estado-carga .giro {display:inline-block;width:2rem;height:2rem;border:3px solid #daebf6;border-top-color:#1069ac;border-radius:50%;animation:girar-carga .85s linear infinite;}
+.resultado-solicitud button {margin-top:1.2rem;padding:.6rem 1.4rem;min-height:44px;border:0;border-radius:.6rem;color:white;background:#095c97;font:inherit;}
+@keyframes girar-carga { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) {#estado-carga .giro {animation:none;}}
+@media print {#estado-carga,.resultado-solicitud {display:none!important;}}

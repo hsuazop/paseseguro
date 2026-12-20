@@ -1,2 +1,102 @@
-{% extends 'base.html' %}{% load app_tags %}
-{% block content %}<div class="page-header d-flex justify-content-between align-items-center mb-4"><div><h1 class="page-title">Pagos</h1><p class="page-subtitle">Historial de transacciones y recibos</p></div><a class="btn btn-primary" href="{% url 'pago_nuevo' %}"><i class="bi bi-plus-lg"></i> Registrar pago</a></div><div class="card mb-3"><div class="card-body"><form class="input-group"><input class="form-control" name="q" value="{{ buscar }}" placeholder="Recibo, casa, nombre o identidad"><button class="btn btn-primary">Buscar</button></form></div></div><div class="card"><div class="table-responsive"><table data-mobile-cards class="table mb-0"><thead><tr><th>Recibo</th><th>Fecha</th><th>Casa</th><th>Responsable</th><th>Monto</th><th>Estado</th><th></th></tr></thead><tbody>{% for pago in pagos %}<tr><td><strong>{{ pago.numero_recibo }}</strong></td><td>{{ pago.fecha_pago|date:'d/m/Y' }}</td><td>{{ pago.casa.codigo }}<div class="small text-muted">{{ pago.casa.colonia.nombre }}</div></td><td>{{ pago.responsable.nombre_completo }}</td><td class="fw-bold">{{ pago.monto_total|moneda }}</td><td>{% if pago.anulado %}<span class="badge text-bg-secondary">Anulado</span>{% else %}<span class="badge text-bg-success">Activo</span>{% endif %}</td><td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'pago_detalle' pago.pk %}">Ver</a></td></tr>{% empty %}<tr><td colspan="7" class="text-center py-4 text-muted">No se encontraron pagos.</td></tr>{% endfor %}</tbody></table></div></div>{% include 'components/pagination.html' %}{% endblock %}
+{% extends 'base.html' %}
+{% load app_tags l10n %}
+{% block title %}Pagos · Residencial Segura{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <h1 class="page-title mb-0">Pagos</h1>
+  <div class="d-grid d-sm-flex flex-wrap gap-2">
+    <a class="btn btn-outline-success" data-descarga href="{% url 'pagos_lista' %}?formato=xlsx">
+      <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel completo
+    </a>
+    <a class="btn btn-primary" href="{% url 'pago_nuevo' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Registrar pago</a>
+  </div>
+</div>
+
+<section class="mb-4" aria-labelledby="balance-titulo">
+  <h2 class="h5 mb-3" id="balance-titulo">Balance acumulado</h2>
+  <div class="row g-2 g-md-3 mb-3">
+    <div class="col-12 col-md-4">
+      <div class="card metric-card h-100"><div class="card-body">
+        <div class="metric-label">Total recaudado</div>
+        <div class="metric-value">{{ totales.recaudado|moneda }}</div>
+      </div></div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="card metric-card h-100"><div class="card-body">
+        <div class="metric-label">Total de gastos</div>
+        <div class="metric-value">{{ totales.gastos|moneda }}</div>
+      </div></div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="card metric-card h-100"><div class="card-body">
+        <div class="metric-label">Saldo después de gastos</div>
+        <div class="metric-value {% if totales.saldo < 0 %}text-danger{% else %}text-success{% endif %}">{{ totales.saldo|moneda }}</div>
+      </div></div>
+    </div>
+  </div>
+  <details class="card" {% if resumen_mensual|length <= 6 %}open{% endif %}>
+    <summary class="px-3 py-3 fw-semibold">Balance por mes</summary>
+    <p class="small text-muted px-3 mb-2">Cada pago se suma al mes de la cuota que cubre. Los pagos anulados quedan fuera del cálculo.</p>
+    <div class="table-responsive">
+      <table data-mobile-cards class="table align-middle mb-0" aria-label="Balance por mes">
+        <thead><tr>
+          <th scope="col">Mes</th>
+          {% if puede_elegir_colonia %}<th scope="col">Residencial</th>{% endif %}
+          <th scope="col" class="text-end">Recaudado</th>
+          <th scope="col" class="text-end">Gastos</th>
+          <th scope="col" class="text-end">Saldo</th>
+        </tr></thead>
+        <tbody>
+          {% for fila in resumen_mensual %}
+            <tr>
+              <td class="fw-semibold">{{ fila.nombre }} {{ fila.anio|unlocalize }}</td>
+              {% if puede_elegir_colonia %}<td>{{ fila.colonia }}</td>{% endif %}
+              <td class="text-end">{{ fila.recaudado|moneda }}</td>
+              <td class="text-end">{{ fila.gastos|moneda }}</td>
+              <td class="text-end fw-semibold {% if fila.saldo < 0 %}text-danger{% endif %}">{{ fila.saldo|moneda }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="{% if puede_elegir_colonia %}5{% else %}4{% endif %}" class="text-center text-muted py-4">Todavía no hay pagos aplicados ni gastos registrados.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+
+<section aria-labelledby="recibos-titulo">
+  <h2 class="h5 mb-3" id="recibos-titulo">Historial de pagos</h2>
+  <div class="card mb-3"><div class="card-body">
+    <form class="input-group" method="get" action="{% url 'pagos_lista' %}" role="search">
+      <label class="visually-hidden" for="buscar-pago">Buscar por recibo, casa, nombre o identidad</label>
+      <input id="buscar-pago" class="form-control" type="search" name="q" value="{{ buscar }}" placeholder="Recibo, casa, nombre o identidad">
+      <button class="btn btn-primary" type="submit">Buscar</button>
+      {% if buscar %}<a class="btn btn-outline-secondary" href="{% url 'pagos_lista' %}">Limpiar</a>{% endif %}
+    </form>
+  </div></div>
+  <div class="card"><div class="table-responsive">
+    <table data-mobile-cards class="table align-middle mb-0" aria-labelledby="recibos-titulo">
+      <thead><tr>
+        <th scope="col">Recibo</th><th scope="col">Fecha</th><th scope="col">Casa</th>
+        <th scope="col">Responsable</th><th scope="col">Monto</th><th scope="col">Estado</th><th scope="col" aria-label="Acciones"></th>
+      </tr></thead>
+      <tbody>
+        {% for pago in pagos %}
+          <tr>
+            <td><strong>{{ pago.numero_recibo }}</strong></td>
+            <td>{{ pago.fecha_pago|date:'d/m/Y' }}</td>
+            <td>{{ pago.casa.codigo }}<div class="small text-muted">{{ pago.casa.colonia.nombre }}</div></td>
+            <td>{{ pago.responsable.nombre_completo }}</td>
+            <td class="fw-bold">{{ pago.monto_total|moneda }}</td>
+            <td>{% if pago.anulado %}<span class="badge text-bg-secondary">Anulado</span>{% else %}<span class="badge text-bg-success">Activo</span>{% endif %}</td>
+            <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'pago_detalle' pago.pk %}" aria-label="Ver recibo {{ pago.numero_recibo }}">Ver</a></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="text-center py-4 text-muted">No se encontraron pagos.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+  {% include 'components/pagination.html' %}
+</section>
+{% endblock %}

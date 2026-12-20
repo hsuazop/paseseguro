@@ -7,11 +7,16 @@ from django.core.validators import FileExtensionValidator, MaxValueValidator, Mi
 from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Replace, Upper
+from django.urls import reverse
 from django.utils import timezone
 
 from colonias.models import VILLA_OLIMPICA
 from core.models import TimeStampedModel
 from residentes.datos_pago import DatosBancariosPago
+from .adjuntos import EXTENSIONES_CON_PREVIA, EXTENSIONES_DIRECTAS
+
+
+EXTENSIONES_IMAGEN_GUARDADA = EXTENSIONES_DIRECTAS + EXTENSIONES_CON_PREVIA
 
 
 class TarifaColonia(TimeStampedModel):
@@ -328,7 +333,7 @@ class ComprobantePago(DatosBancariosPago, TimeStampedModel):
     referencia = models.CharField(max_length=120, blank=True)
     archivo = models.FileField(
         upload_to="comprobantes/%Y/%m/",
-        validators=[FileExtensionValidator(("pdf", "jpg", "jpeg", "png", "webp"))],
+        validators=[FileExtensionValidator(tuple(ext[1:] for ext in (".pdf", *EXTENSIONES_IMAGEN_GUARDADA)))],
     )
     comentario = models.TextField(blank=True)
     estado = models.CharField(max_length=12, choices=Estado.choices, default=Estado.PENDIENTE)
@@ -370,7 +375,17 @@ class ComprobantePago(DatosBancariosPago, TimeStampedModel):
 
     @property
     def es_imagen(self):
-        return self.archivo.name.lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))
+        return self.archivo.name.lower().endswith(EXTENSIONES_IMAGEN_GUARDADA)
+
+    @property
+    def necesita_vista_previa(self):
+        return self.archivo.name.lower().endswith(EXTENSIONES_CON_PREVIA)
+
+    @property
+    def url_vista_previa(self):
+        if self.necesita_vista_previa:
+            return reverse("comprobante_vista_previa", args=[self.pk], query={"v": self.archivo.name})
+        return self.archivo.url
 
     @property
     def correo_residente(self):

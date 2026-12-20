@@ -79,11 +79,24 @@ class SuscripcionPush(models.Model):
     endpoint_hash = models.CharField(max_length=64, unique=True)
     datos = models.JSONField()
     activa = models.BooleanField(default=True)
+    # Las suscripciones anteriores de residentes solo autorizaban avisos de visitas.
+    avisos_residente = models.BooleanField(default=False)
     actualizada = models.DateTimeField(auto_now=True)
 
+    @property
+    def android(self):
+        return self.datos.get("canal") == "android"
 
-class EntregaSOS(models.Model):
-    alerta = models.ForeignKey(AlertaSOS, on_delete=models.CASCADE)
+
+class EnlaceAndroid(models.Model):
+    """Código efímero para que el APK se vincule sin copiar cookies del navegador."""
+    session_key = models.CharField(max_length=40, unique=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    huella = models.CharField(max_length=64, unique=True)
+    vence = models.DateTimeField()
+
+
+class EntregaPush(models.Model):
     suscripcion = models.ForeignKey(SuscripcionPush, on_delete=models.CASCADE)
     intentos = models.PositiveSmallIntegerField(default=0)
     siguiente = models.DateTimeField(default=timezone.now)
@@ -91,7 +104,47 @@ class EntregaSOS(models.Model):
     codigo_error = models.CharField(max_length=40, blank=True)
 
     class Meta:
+        abstract = True
+
+
+class EntregaSOS(EntregaPush):
+    alerta = models.ForeignKey(AlertaSOS, on_delete=models.CASCADE)
+
+    class Meta:
         constraints = [models.UniqueConstraint(fields=['alerta', 'suscripcion'], name='sos_dispositivo_unico')]
+
+
+class EntregaIngreso(EntregaPush):
+    ingreso = models.ForeignKey("visitas.RegistroAcceso", on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['ingreso', 'suscripcion'], name='ingreso_dispositivo_unico')]
+
+
+class EntregaAviso(EntregaPush):
+    class Tipo(models.TextChoices):
+        PAGO = "PAGO", "Pago registrado"
+        ANULACION = "ANULACION", "Pago anulado"
+        RECHAZO = "RECHAZO", "Comprobante rechazado"
+        COMUNICADO = "COMUNICADO", "Comunicado"
+        SOLICITUD = "SOLICITUD", "Respuesta a solicitud"
+        RESERVA = "RESERVA", "Reservación"
+        RECORDATORIO = "RECORDATORIO", "Recordatorio de comprobante"
+        PRUEBA = "PRUEBA", "Prueba en el dispositivo"
+        SOS_ATENDIDO = "SOS_ATENDIDO", "Seguridad atendiendo el SOS"
+
+    tipo = models.CharField(max_length=12, choices=Tipo.choices)
+    objeto_id = models.PositiveBigIntegerField()
+    version = models.DateTimeField()
+    colonia = models.ForeignKey("colonias.Colonia", on_delete=models.CASCADE)
+    vinculo = models.CharField(max_length=64)
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=("suscripcion", "tipo", "objeto_id", "version"), name="aviso_version_dispositivo_unico"
+        )]
+        indexes = [models.Index(fields=("estado", "siguiente"), name="avisos_pendientes_idx")]
 
 
 class Comunicado(TimeStampedModel):

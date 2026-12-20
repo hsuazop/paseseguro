@@ -109,9 +109,15 @@ class SimulacionSistemaTests(TestCase):
         self.assertFalse(Reserva.objects.exists())
 
     def test_visita_guardia_agota_uso_y_cancelada_no_entra(self):
+        from uuid import uuid4
+        from django.core.files.storage import FileSystemStorage
+        from unittest.mock import patch
+        from accesos.test_uploads import foto_prueba
+        self.enterContext(patch.object(RegistroAcceso._meta.get_field("foto"), "storage", FileSystemStorage(location=self.media.name)))
         visita=Visita.objects.create(casa=self.casa,creado_por=self.user,nombre_visitante='Invitado',fecha_inicio=timezone.now()-timedelta(minutes=5))
         url=reverse('visita_registrar_acceso',args=[visita.pk])
-        self.guard.post(url);self.guard.post(url)
+        for intento in range(2):
+            self.guard.post(url, {"operacion":uuid4(), "foto":foto_prueba()})
         visita.refresh_from_db();self.assertEqual(visita.usos_actuales,1);self.assertEqual(RegistroAcceso.objects.count(),1)
         self.residente.post(reverse('visita_cancelar',args=[self.casa.pk,visita.pk]));self.guard.post(url)
         self.assertEqual(RegistroAcceso.objects.count(),1)

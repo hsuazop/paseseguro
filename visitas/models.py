@@ -9,6 +9,7 @@ from django.db import models
 from django.utils import timezone
 
 from core.models import TimeStampedModel
+from accesos.fotos import almacenamiento_fotos_entrada, ruta_foto_entrada
 
 
 def crear_clave_acceso():
@@ -73,6 +74,10 @@ class RegistroAcceso(TimeStampedModel):
     )
     personas = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)])
     observacion = models.CharField(max_length=255, blank=True)
+    foto = models.ImageField(storage=almacenamiento_fotos_entrada, upload_to=ruta_foto_entrada,
+                             blank=True, null=True, editable=False)
+    datos_ingreso = models.JSONField(blank=True, null=True, editable=False)
+    operacion = models.UUIDField(null=True, blank=True, unique=True, editable=False)
 
     class Meta:
         ordering = ("-created_at",)

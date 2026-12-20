@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Ingreso de visita{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width:42rem">
+  {% if user.rol == 'TESORERO' %}<a class="btn btn-outline-secondary mb-3" href="{% url 'historial_accesos' %}?tipo=programadas">Volver al historial</a>
+  {% else %}<a class="btn btn-outline-secondary mb-3" href="{% url 'escanear_visita' %}">Escanear otra visita</a>{% endif %}
+  <h1 class="page-title">Ingreso de visita</h1>
+  <p>{{ ingreso.created_at|date:'d/m/Y H:i' }} · Guardia: {{ ingreso.registrado_por.nombre_completo }}</p>
+  <div class="card card-body">
+    {% include 'visitas/datos_ingreso.html' %}
+    {% if ingreso.foto %}<a href="{% url 'foto_ingreso_visita' ingreso.pk %}" target="_blank" rel="noopener"><img class="img-fluid rounded" style="max-height:24rem" src="{% url 'foto_ingreso_visita' ingreso.pk %}" alt="Foto del ingreso de {{ datos.visitante }}"></a>
+    {% else %}<p class="text-muted mb-0">Este ingreso se registró sin foto.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

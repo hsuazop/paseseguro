@@ -1,5 +1,8 @@
 asgiref==3.13.0
 Django==6.0.9
+djangorestframework==3.18.3
+drf-spectacular==0.30.0
+drf-spectacular-sidecar==2026.10.1
 sqlparse==0.6.0
 tzdata==2026.5
 openpyxl==3.1.5
@@ -9,4 +12,6 @@ psycopg[binary]==3.3.6
 #uWSGI==2.0.31
 
 pywebpush==2.5.0
+google-auth[requests]==2.63.7
 Pillow==13.0.0
+pillow-heif==1.9.0; platform_system != "Linux"

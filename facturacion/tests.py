@@ -1,5 +1,7 @@
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -8,6 +10,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
+from PIL import Image
 
 from accesos.models import Vehiculo
 from accounts.models import User, UsuarioColonia
@@ -20,6 +23,7 @@ from .services import anular_pago, generar_cuotas_mes, registrar_pago
 
 class FinancialTestCase(TestCase):
     def setUp(self):
+        self.enterContext(patch("django.utils.timezone.localdate", return_value=date(2026, 1, 15)))
         self.colonia = Colonia.objects.create(nombre="Las Palmas")
         self.otra_colonia = Colonia.objects.create(nombre="El Sauce")
         self.admin = User.objects.create_user("admin", password="ClaveSegura1!", rol=User.Rol.ADMINISTRADOR)
@@ -342,6 +346,39 @@ class FinancialTestCase(TestCase):
         self.assertNotContains(response, "El Sauce")
         self.assertEqual(response.context["form"].initial["mes"], "3")
 
+    def test_registrar_comprobante_guarda_la_imagen_segun_su_contenido(self):
+        self.client.force_login(self.tesorero)
+        url = reverse("comprobante_tesoreria")
+        heic = (Path(__file__).with_name("testdata") / "comprobante.heic").read_bytes()
+        png = BytesIO()
+        jpeg = BytesIO()
+        imagen = Image.new("RGB", (24, 12), "white")
+        imagen.save(png, format="PNG")
+        imagen.save(jpeg, format="JPEG")
+        casos = (
+            ("captura.jfif", png.getvalue(), ".png"),
+            ("captura.jpg", heic, ".heic"),
+            ("captura.heic", png.getvalue(), ".png"),
+            ("deposito.JFIF", jpeg.getvalue(), ".jpg"),
+            ("deposito.HEIC", heic, ".heic"),
+        )
+        with TemporaryDirectory() as media, self.settings(MEDIA_ROOT=media):
+            for nombre, contenido, extension_final in casos:
+                with self.subTest(nombre=nombre):
+                    form = self.client.get(url).context["form"]
+                    self.assertIn(Path(nombre).suffix.lower(), form.fields["archivo"].widget.attrs["accept"].split(","))
+                    datos = self.efectivo_datos(
+                        monto_total="50", metodo_pago="DEPOSITO", referencia=nombre, operacion=form["operacion"].value(),
+                    )
+                    datos["archivo"] = SimpleUploadedFile(nombre, contenido, content_type="application/octet-stream")
+                    respuesta = self.client.post(url, datos)
+                    self.assertEqual(respuesta.status_code, 302)
+                    item = ComprobantePago.objects.get(referencia=nombre)
+                    self.assertRedirects(respuesta, reverse("recibo_detalle", args=[item.pago_id]))
+                    self.assertEqual(Path(item.archivo.name).suffix, extension_final)
+                    with item.archivo.open("rb") as guardado:
+                        self.assertEqual(guardado.read(), contenido)
+
     def test_comprobante_tesoreria_abonos_y_canales_por_periodo(self):
         self.client.force_login(self.tesorero)
         url = reverse("comprobante_tesoreria")
@@ -377,7 +414,7 @@ class FinancialTestCase(TestCase):
             )
             ComprobanteCuota.objects.create(comprobante=comprobante_app, cuota=cuota)
             duplicado = self.client.post(reverse("comprobante_revisar", args=[comprobante_app.pk]), {
-                "estado": "APROBADO", "anio": 2026, "mes": 2, "referencia": "0004-a",
+                "estado": "APROBADO", "anio": 2026, "mes": 1, "referencia": "0004-a",
             })
             self.assertContains(duplicado, "referencia bancaria ya se usó")
             comprobante_app.refresh_from_db()
@@ -409,7 +446,7 @@ class FinancialTestCase(TestCase):
         self.client.post(reverse("pago_efectivo"), self.efectivo_datos())
         self.assertEqual(Pago.objects.count(), 1)
 
-    def test_efectivo_abona_solo_al_periodo_elegido(self):
+    def test_efectivo_solo_aplica_meses_consecutivos_desde_el_mas_antiguo(self):
         enero = self.generar(1)
         febrero = self.generar(2)
         self.client.force_login(self.tesorero)
@@ -417,19 +454,75 @@ class FinancialTestCase(TestCase):
         enero.refresh_from_db()
         febrero.refresh_from_db()
         self.assertEqual(enero.saldo, Decimal("500"))
-        self.assertEqual(febrero.saldo, Decimal("300"))
+        self.assertEqual(febrero.saldo, Decimal("500"))
+        self.assertFalse(Pago.objects.exists())
+        respuesta = self.client.post(reverse("pago_efectivo"), self.efectivo_datos(
+            periodos="2026-01,2026-02,2026-03", monto_total="1100"))
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(list(Pago.objects.get().aplicaciones.order_by("cuota_mensual__mes")
+                              .values_list("monto_aplicado", flat=True)), [500, 500, 100])
+        panel = self.client.get(reverse("tesoreria"), {"anio": 2026, "mes": 3})
+        self.assertContains(panel, "Abono aplicado")
 
     def datos_residente(self, **cambios):
         datos = {"nombre_completo": "Ana Lopez", "identidad": "0801199912345",
-                 "telefono": "99999999", "correo": "ana@example.com", "codigo_casa": "A-25"}
+                 "telefono": "99999999", "correo": "ana@example.com", "codigo_casa": "A-25", "tipo_vivienda": "CASA"}
         return {**datos, **cambios}
+
+    def test_alta_identidad_con_guiones_y_celular_hondureno(self):
+        self.client.force_login(self.tesorero)
+        url = reverse("registrar_residente")
+        self.assertContains(self.client.get(url), "+504")
+        respuesta = self.client.post(url, self.datos_residente(identidad="0801-1999-00002", telefono="98765432", correo=""))
+        self.assertEqual(respuesta.status_code, 302)
+        vecino = Responsable.objects.get(identidad="0801199900002")
+        self.assertEqual(vecino.usuario.identidad, "0801199900002")
+        self.assertEqual(vecino.usuario.username, "0801199900002")
+        self.assertEqual(vecino.telefono, "+50498765432")
+
+    def test_alta_celular_con_prefijo_conserva_un_solo_codigo_de_pais(self):
+        self.client.force_login(self.tesorero)
+        respuesta = self.client.post(reverse("registrar_residente"),
+                                     self.datos_residente(identidad="", telefono="+504 9876-5432", correo=""))
+        self.assertEqual(respuesta.status_code, 302)
+        vecino = Responsable.objects.get(nombre_completo="Ana Lopez")
+        self.assertEqual(vecino.telefono, "+50498765432")
+        self.assertEqual(vecino.usuario.username, "50498765432")
+
+    def test_alta_rechaza_identidades_equivalentes_en_residentes_y_cuentas(self):
+        self.client.force_login(self.tesorero)
+        Responsable.objects.create(nombre_completo="Residente anterior", identidad="0801-1999-00001")
+        User.objects.create(username="cuenta-anterior", identidad="0801-1999-00002")
+        User.objects.create(username="0801-1999-00003")
+        for identidad in ("0801-1990-12345", "0801199900001", "0801199900002", "0801199900003"):
+            with self.subTest(identidad=identidad):
+                respuesta = self.client.post(reverse("registrar_residente"), self.datos_residente(identidad=identidad))
+                self.assertIn("identidad", respuesta.context["form"].errors)
+        self.assertFalse(Casa.objects.filter(colonia=self.colonia, codigo="A-25").exists())
+        self.assertFalse(Responsable.objects.filter(nombre_completo="Ana Lopez").exists())
+
+    def test_alta_rechaza_identidad_y_celular_incompletos_o_invalidos(self):
+        self.client.force_login(self.tesorero)
+        for identidad, telefono in (("0801-1999-1234", "9876543"), ("08011999123456", "9876X5432"),
+                                    ("080A-1999-01234", "+50398765432")):
+            with self.subTest(identidad=identidad, telefono=telefono):
+                respuesta = self.client.post(reverse("registrar_residente"),
+                                             self.datos_residente(identidad=identidad, telefono=telefono))
+                self.assertIn("identidad", respuesta.context["form"].errors)
+                self.assertIn("telefono", respuesta.context["form"].errors)
+        self.assertFalse(Responsable.objects.filter(nombre_completo="Ana Lopez").exists())
 
     def test_alta_independiente_y_cobro_posterior(self):
         self.client.force_login(self.tesorero)
         url = reverse("registrar_residente")
         descripcion = "Villa Olímpica, bloque B, casa 12, frente a la cancha de fútbol y junto al portón azul."
-        datos = self.datos_residente(codigo_casa=descripcion.replace(", frente", ",\r\nfrente"), etapa_sector="3")
-        form = self.client.get(url).context["form"]
+        datos = self.datos_residente(codigo_casa=descripcion.replace(", frente", ",\r\nfrente"), etapa_sector="3",
+                                    calle="La Paz", avenida="Central")
+        pagina = self.client.get(url)
+        form = pagina.context["form"]
+        for campo in ("calle", "avenida", "bloque", "numero"):
+            self.assertFalse(form.fields[campo].required)
+            self.assertContains(pagina, f'name="{campo}"')
         self.assertNotIn("monto_total", form.fields)
         self.assertNotIn("fecha_pago", form.fields)
         response = self.client.post(url, datos)
@@ -438,11 +531,11 @@ class FinancialTestCase(TestCase):
         self.assertEqual(vecino.etapa_sector, 3)
         self.assertContains(self.client.get(reverse("tesoreria_residentes")), "Etapa o sector 3")
         casa = Casa.objects.get(colonia=self.colonia, codigo=descripcion)
-        self.assertEqual(casa.numero, descripcion)
+        self.assertEqual((casa.calle, casa.avenida, casa.bloque, casa.numero), ("La Paz", "Central", "", ""))
         self.assertRedirects(response, f"{url}?alta={casa.pk}", fetch_redirect_response=False)
         self.assertEqual(casa.responsable_actual, vecino)
         self.assertTrue(casa.historial_responsables.filter(responsable=vecino, activo=True).exists())
-        self.assertTrue(vecino.usuario.debe_cambiar_password)
+        self.assertFalse(vecino.usuario.debe_cambiar_password)
         self.assertEqual(vecino.correo, datos["correo"])
         self.assertEqual(vecino.usuario.email, datos["correo"])
         alta = self.client.get(response.url)
@@ -452,9 +545,9 @@ class FinancialTestCase(TestCase):
         mensaje, = mail.outbox
         self.assertEqual(mensaje.to, [vecino.correo])
         self.assertIn(f"Usuario: {vecino.usuario.username}\n", mensaje.body)
-        self.assertIn(f"Contraseña temporal: {alta.context['alta']['password']}\n", mensaje.body)
+        self.assertIn(f"Contraseña: {alta.context['alta']['password']}\n", mensaje.body)
         self.assertIn(reverse("login"), mensaje.body)
-        self.assertNotContains(self.client.get(response.url), "Contraseña temporal")
+        self.assertNotContains(self.client.get(response.url), alta.context["alta"]["password"])
         self.assertEqual(len(mail.outbox), 1)
         self.assertContains(alta, f'{reverse("pago_efectivo")}?casa={casa.pk}')
         self.client.post(reverse("pago_efectivo"), self.efectivo_datos(casa=casa.pk))
@@ -507,22 +600,26 @@ class FinancialTestCase(TestCase):
         self.client.force_login(self.resident_user)
         self.assertEqual(self.client.post(reverse("pago_efectivo"), self.efectivo_datos()).status_code, 403)
 
-    def test_sin_tarifa_no_registra_efectivo_ni_cuota(self):
+    def test_efectivo_sin_tarifa_especifica_usa_la_predeterminada(self):
         TarifaColonia.objects.all().delete()
         self.client.force_login(self.tesorero)
         response = self.client.post(reverse("pago_efectivo"), self.efectivo_datos())
-        self.assertContains(response, "no tiene una tarifa base vigente")
-        self.assertFalse(Pago.objects.exists())
-        self.assertFalse(CuotaMensual.objects.exists())
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Pago.objects.get().monto_total, 500)
+        self.assertEqual(CuotaMensual.objects.get(colonia=self.colonia, anio=2026, mes=1).saldo, 200)
 
-    def test_alta_solo_requiere_nombre_y_descripcion(self):
+    def test_alta_de_homonimos_sin_direccion_requiere_nombre_y_tipo(self):
         self.client.force_login(self.tesorero)
         url = reverse("registrar_residente")
-        self.assertEqual(set(self.client.post(url, {}).context["form"].errors), {"nombre_completo", "codigo_casa"})
+        self.assertEqual(set(self.client.post(url, {}).context["form"].errors), {"nombre_completo", "tipo_vivienda"})
         usuarios = set()
-        for casa in ("A-25", "A-26"):
-            alta = self.client.post(url, {"nombre_completo": "Ana Lopez", "codigo_casa": casa}, follow=True)
-            vecino = Casa.objects.get(colonia=self.colonia, codigo=casa).responsable_actual
+        codigos = set()
+        for _ in range(2):
+            alta = self.client.post(url, {"nombre_completo": "Ana Lopez", "tipo_vivienda": "CASA"}, follow=True)
+            casa = Casa.objects.get(pk=alta.wsgi_request.GET["alta"], colonia=self.colonia)
+            self.assertTrue(casa.codigo)
+            codigos.add(casa.codigo)
+            vecino = casa.responsable_actual
             self.assertIsNone(vecino.identidad)
             self.assertEqual(vecino.etapa_sector, 1)
             self.assertIsNone(vecino.usuario.identidad)
@@ -531,6 +628,7 @@ class FinancialTestCase(TestCase):
             self.assertTrue(vecino.usuario.check_password(alta.context["alta"]["password"]))
             usuarios.add(vecino.usuario.username)
         self.assertEqual(len(usuarios), 2)
+        self.assertEqual(len(codigos), 2)
         self.assertEqual(len(mail.outbox), 0)
 
     def test_alta_rechaza_correo_invalido_si_se_indica(self):
@@ -543,7 +641,7 @@ class FinancialTestCase(TestCase):
         self.client.force_login(self.tesorero)
         url = reverse("registrar_residente")
         datos = {
-            "nombre_completo": "Ana Lopez", "codigo_casa": "A-25",
+            "nombre_completo": "Ana Lopez", "codigo_casa": "A-25", "tipo_vivienda": "CASA",
             "agregar_vehiculo": "1", "vehiculo-placa": "haa 1234",
             "vehiculo-tipo": Vehiculo.Tipo.PICKUP, "vehiculo-color": "Azul",
         }

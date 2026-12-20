@@ -45,7 +45,7 @@ class DirectorioTesoreriaTests(TestCase):
         self.client.force_login(self.usuario)
         self.assertEqual(self.client.get(self.lista).status_code, 403)
 
-    def test_correo_y_reset_temporal_solo_una_vez(self):
+    def test_correo_y_restablecimiento_solo_una_vez(self):
         self.guardar("correo", correo="Nueva@Example.com")
         self.usuario.refresh_from_db()
         self.ana.refresh_from_db()
@@ -56,7 +56,7 @@ class DirectorioTesoreriaTests(TestCase):
         clave = vista.context["resultado"]["clave"]
         self.usuario.refresh_from_db()
         self.assertTrue(self.usuario.check_password(clave))
-        self.assertTrue(self.usuario.debe_cambiar_password)
+        self.assertFalse(self.usuario.debe_cambiar_password)
         self.assertEqual(mail.outbox[0].to, [self.ana.correo])
         self.assertIn(clave, mail.outbox[0].body)
         self.assertNotContains(self.client.get(self.url), clave)

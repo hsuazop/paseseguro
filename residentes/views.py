@@ -2,15 +2,17 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
-from django.db.models import Q, Sum
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.db.models import Prefetch, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
-from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 
 from accounts.models import User
 from accounts.permissions import ROLES_GESTION, colonias_permitidas, roles_requeridos
-from colonias.models import VILLA_OLIMPICA
+from colonias.models import Casa, VILLA_OLIMPICA
 from facturacion.models import AplicacionPago, CuentaPagoColonia, CuotaMensual
 from facturacion.services import obtener_saldo_casa
 from django.utils import timezone
@@ -19,20 +21,23 @@ from core.pagination import paginar
 from .access import casa_del_residente, responsable_del_usuario
 from .forms import PerfilResidenteForm, ResponsableForm
 from .models import RegistroPublico, Responsable
-from .services import crear_usuario_residente
+from .services import registrar_residente, enviar_credenciales_residente
 
 
 def _responsables_permitidos(user):
     if user.es_superadmin:
         return Responsable.objects.all()
     return Responsable.objects.filter(
-        Q(casas_actuales__colonia__in=colonias_permitidas(user)) | Q(creado_por=user)
+        Q(casas_actuales__colonia__in=colonias_permitidas(user)) | Q(creado_por=user, casas_actuales__isnull=True)
     ).distinct()
 
 
 @roles_requeridos(*ROLES_GESTION)
 def responsables_lista(request):
-    responsables = _responsables_permitidos(request.user).select_related("usuario")
+    viviendas = Casa.objects.filter(colonia__in=colonias_permitidas(request.user)).select_related("colonia")
+    responsables = _responsables_permitidos(request.user).select_related("usuario").prefetch_related(
+        Prefetch("casas_actuales", queryset=viviendas, to_attr="viviendas_visibles"),
+    )
     buscar = request.GET.get("q", "").strip()
     if buscar:
         responsables = responsables.filter(
@@ -43,19 +48,36 @@ def responsables_lista(request):
 
 
 @roles_requeridos(*ROLES_GESTION)
-def responsable_crear(request):
-    form = ResponsableForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        responsable = form.save(commit=False)
-        responsable.creado_por = request.user
-        responsable.save()
-        temporal = None
-        if form.cleaned_data["crear_usuario"]:
-            _, temporal = crear_usuario_residente(responsable)
-        return render(request, "residentes/responsable_creado.html", {
-            "responsable": responsable, "password_temporal": temporal,
-        })
-    return render(request, "core/formulario.html", {"form": form, "titulo": "Nuevo responsable", "volver": "responsables_lista"})
+@never_cache
+def responsable_crear(request, colonia_id=None):
+    permitidas = colonias_permitidas(request.user).filter(activa=True)
+    seleccion = request.GET.get("colonia")
+    titulo = "Registrar residente"
+    if colonia_id is not None:
+        residencial = get_object_or_404(permitidas, pk=colonia_id)
+        permitidas = permitidas.filter(pk=residencial.pk)
+        seleccion = residencial.pk
+        titulo = f"Registrar residente · {residencial.nombre}"
+    form = ResponsableForm(request.POST if request.method == "POST" else None, colonias=permitidas,
+                           initial={"colonia": seleccion}, colonia_fija=colonia_id is not None)
+    if form.is_valid():
+        datos = form.cleaned_data
+        colonia = datos["colonia"]
+        try:
+            casa, temporal = registrar_residente(colonia=colonia, usuario=request.user, datos=datos,
+                                                 crear_usuario=datos["crear_usuario"], activo=datos["activo"])
+        except (ValidationError, IntegrityError) as exc:
+            form.add_error(None, exc if isinstance(exc, ValidationError) else "La vivienda, la identidad o el usuario ya están registrados.")
+        else:
+            responsable = casa.responsable_actual
+            enviado = bool(temporal and responsable.correo) and enviar_credenciales_residente(
+                responsable.usuario, temporal, colonia, request.build_absolute_uri(reverse("login")),
+            )
+            return render(request, "residentes/responsable_creado.html", {
+                "responsable": responsable, "casa": casa, "password_temporal": temporal, "enviado": enviado,
+                "colonia_id": colonia_id,
+            })
+    return render(request, "residentes/responsable_alta.html", {"form": form, "titulo": titulo})
 
 
 @roles_requeridos(*ROLES_GESTION)
@@ -179,7 +201,7 @@ def portal_residente(request, casa_id):
     from comunidad.models import Comunicado, SolicitudMensaje
     from facturacion.models import ComprobantePago
     from reservas.models import Reserva
-    from visitas.models import Visita
+    from visitas.models import Visita, RegistroAcceso
 
     ultimo_mes_pagado = responsable.cuotas.filter(
         colonia=casa.colonia, estado=CuotaMensual.Estado.PAGADA,
@@ -193,6 +215,9 @@ def portal_residente(request, casa_id):
         "ultimo_mes_pagado": ultimo_mes_pagado,
         "cuentas_vigilancia": _cuentas_para_vigilancia(responsable, casa.colonia),
         "visitas_activas": Visita.objects.filter(casa=casa, activa=True, fecha_inicio__date__gte=hoy).count(),
+        "ingresos_visitas": RegistroAcceso.objects.filter(
+            visita__casa=casa, visita__creado_por=request.user, datos_ingreso__usuario_residente_id=request.user.pk,
+        ).order_by("-created_at", "-pk")[:3],
         "solicitudes_pendientes": SolicitudMensaje.objects.filter(casa=casa).exclude(
             estado=SolicitudMensaje.Estado.RESUELTO
         ).count(),
@@ -219,24 +244,7 @@ def _perfil(request, responsable, *, casa=None, registro=None):
         usuario=request.user,
         responsable=responsable,
     )
-    if request.method == "POST" and form.is_valid():
-        request.user.first_name = form.cleaned_data["nombre"]
-        request.user.last_name = form.cleaned_data["apellido"]
-        request.user.email = form.cleaned_data["correo"]
-        responsable.telefono = form.cleaned_data["telefono"]
-        if "banco" in request.POST:
-            responsable.banco = form.cleaned_data["banco"]
-        if "numero_cuenta" in request.POST:
-            responsable.numero_cuenta = form.cleaned_data["numero_cuenta"]
-        responsable.correo = form.cleaned_data["correo"]
-        responsable.nombre_completo = request.user.get_full_name() or responsable.nombre_completo
-        nueva = form.cleaned_data.get("password_nueva")
-        if nueva:
-            request.user.set_password(nueva)
-        request.user.save()
-        responsable.save(update_fields=("telefono", "correo", "nombre_completo", "banco", "numero_cuenta", "updated_at"))
-        if nueva:
-            update_session_auth_hash(request, request.user)
+    if request.method == "POST" and form.guardar(request):
         messages.success(request, "Tu información fue actualizada.")
         if registro:
             return redirect("perfil_inscripcion")

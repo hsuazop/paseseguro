@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block content %}
+<a href="{% url 'super_detalle' carga.colonia_id %}">{{ carga.colonia.nombre }}</a>
+<div class="card card-body mt-3"><h1 class="page-title">{% if carga.procesadas == carga.total %}Importación completada{% elif carga.iniciada %}Importación en curso{% else %}Confirmar importación{% endif %}</h1>
+<p class="mt-2">{{ carga.procesadas }} de {{ carga.total }} residentes registrados.</p>
+{% if carga.procesadas < carga.total %}{% if not carga.iniciada %}<h2 class="h6">Vista previa</h2><div class="table-responsive"><table class="table"><thead><tr><th>Nombre</th><th>Vivienda</th><th>Tipo</th><th>Correo</th></tr></thead><tbody>{% for f in carga.filas|slice:":10" %}<tr><td>{{ f.datos.nombre_completo }}</td>
+<td>{{ f.datos.codigo_casa }}{% include 'colonias/datos_direccion.html' with vivienda=f.datos only %}</td>
+<td>{{ f.datos.tipo_vivienda }}</td><td>{{ f.datos.correo }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<p>Al continuar, se crearán las cuentas y se enviarán los accesos a quienes tengan correo. Puede volver a esta pantalla para reanudar la carga.</p>
+<form method="post" id="procesar-carga" action="{% url 'super_procesar' carga.colonia_id carga.pk %}">{% csrf_token %}<button class="btn btn-primary">{% if carga.iniciada %}Continuar carga{% else %}Confirmar e importar{% endif %}</button></form>
+{% endif %}{% if sin_aviso %}<h2 class="h6 mt-3">Accesos para entregar o verificar</h2><p>Puede generar otra contraseña desde Tesorería → Residentes → Ver acceso.</p><ul>{% for u in sin_aviso %}<li>{{ u.responsable.nombre_completo }} · Usuario {{ u.username }} · {{ u.email|default:"Sin correo" }} · <a href="{% url 'tesoreria_residente_acceso' u.responsable.pk %}?colonia={{ carga.colonia_id }}">Ver acceso</a></li>{% endfor %}</ul>{% endif %}</div>
+{% endblock %}{% block scripts %}{% if continuar and carga.procesadas < carga.total %}<script>document.getElementById('procesar-carga').requestSubmit();</script>{% endif %}{% endblock %}

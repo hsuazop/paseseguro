@@ -48,3 +48,22 @@ def query_transform(context, **kwargs):
     for key, value in kwargs.items():
         query[key] = value
     return query.urlencode()
+
+
+@register.inclusion_tag("facturacion/cuota_vivienda.html")
+def cuota_vivienda(casa):
+    from django.utils import timezone
+    from colonias.models import Casa, TipoVivienda
+    from facturacion.services.cuotas import obtener_monto_cuota
+
+    if not casa:
+        return {}
+    base = Casa.objects.filter(colonia_id=casa.colonia_id, responsable_actual_id=casa.responsable_actual_id,
+                               activa=True).select_related("colonia").order_by("pk").first() or casa
+    hoy = timezone.localdate()
+    tipo = base.clasificaciones.filter(desde__lte=hoy).values_list("tipo", flat=True).first()
+    monto = obtener_monto_cuota(base, hoy.year, hoy.month)
+    registrada = base.responsable_actual.cuotas.filter(colonia_id=base.colonia_id, anio=hoy.year, mes=hoy.month).exclude(
+        monto_original=monto).first() if base.responsable_actual_id else None
+    return {"vivienda": base, "mes_registrado": registrada, "tipo": TipoVivienda(tipo).label if tipo else "Pendiente de clasificar",
+            "monto": monto}

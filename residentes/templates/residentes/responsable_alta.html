@@ -1,0 +1,40 @@
+﻿{% extends "core/formulario.html" %}
+{% block content %}
+{% if form.opciones_residencial %}
+  {{ block.super }}
+  <datalist id="viviendas-disponibles"></datalist>
+  {{ form.opciones_residencial|json_script:"opciones-residencial" }}
+{% else %}
+  <h1 class="page-title">Registrar residente</h1>
+  <div class="card card-body mt-3"><p>Necesitás una residencial activa y asignada a tu cuenta para registrar al residente.</p>
+    {% if user.is_superuser and user.is_staff %}<div><a class="btn btn-primary" href="{% url 'super_crear' %}">Crear residencial</a></div>{% endif %}
+  </div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if form.opciones_residencial %}
+<script>
+(() => {
+  const opciones = JSON.parse(document.getElementById('opciones-residencial').textContent);
+  const residencial = document.getElementById('id_colonia');
+  const vivienda = document.getElementById('id_codigo_casa');
+  const tipo = document.getElementById('id_tipo_vivienda');
+  const disponibles = document.getElementById('viviendas-disponibles');
+  function mostrar(seleccion) {
+    const datos = opciones[residencial.value];
+    disponibles.replaceChildren();
+    tipo.replaceChildren(new Option('Seleccione el tipo de vivienda', ''));
+    if (datos) {
+      for (const codigo of datos.viviendas) disponibles.append(new Option(codigo, codigo));
+      for (const [valor, etiqueta] of datos.tipos) tipo.add(new Option(etiqueta, valor));
+    }
+    tipo.value = seleccion;
+    tipo.disabled = vivienda.disabled = !datos;
+    tipo.dispatchEvent(new Event('change', {bubbles:true}));
+  }
+  residencial.addEventListener('change', () => { vivienda.value = ''; mostrar(''); });
+  mostrar(tipo.value);
+})();
+</script>
+{% endif %}
+{% endblock %}

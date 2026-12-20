@@ -9,6 +9,10 @@
     <a class="btn btn-outline-primary" href="{% url 'comprobante_tesoreria' %}?mes={{ mes|unlocalize }}&anio={{ anio|unlocalize }}">Registrar comprobante</a>
     <a class="btn btn-outline-primary" href="{% url 'registrar_residente' %}">Registrar Residente</a>
     <a class="btn btn-outline-primary" href="{% url 'tesoreria_residentes' %}">Ver residentes</a>
+    {% if user.es_superadmin or user.rol == 'ADMINISTRADOR' %}
+    <a class="btn btn-outline-primary" href="{% url 'colonia_editar' colonia.pk %}">Cuotas por tipo de vivienda</a>
+    <a class="btn btn-outline-primary" href="{% url 'cuota_predeterminada' colonia.pk %}">Cuota para viviendas sin clasificar</a>
+    {% endif %}
     {% endif %}
     <a class="btn btn-outline-primary" href="{% url 'comprobantes_gestion' %}?estado=PENDIENTE">Ver comprobantes pendientes</a>
   </div>
@@ -20,7 +24,10 @@
   <div class="col-12 col-lg-2"><button class="btn btn-primary btn-lg w-100">Consultar</button></div>
 </form></div></div>
 {% if colonia %}
-<div class="mb-3"><h2 class="h5">Resumen de {{ mes|nombre_mes }} {{ anio|unlocalize }}</h2><p class="small text-muted">La recaudación suma los pagos aplicados a la cuota de este mes y año, aunque se hayan recibido en otra fecha. Incluye abonos y excluye pagos anulados.</p></div>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+  <div><h2 class="h5">Resumen de {{ mes|nombre_mes }} {{ anio|unlocalize }}</h2><p class="small text-muted mb-0">La recaudación suma los pagos aplicados a la cuota de este mes y año, aunque se hayan recibido en otra fecha. Incluye abonos y excluye pagos anulados.</p></div>
+  <a data-descarga class="btn btn-outline-success" href="{% url 'tesoreria' %}?mes={{ mes|unlocalize }}&amp;anio={{ anio|unlocalize }}&amp;colonia={{ colonia.pk|unlocalize }}&amp;formato=xlsx"><i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i>Descargar pagos del mes en Excel</a>
+</div>
 <div class="row g-3 mb-4">
   <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body"><div class="metric-label">Esperado del mes</div><div class="metric-value">{{ esperado|moneda }}</div></div></div></div>
   <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body"><div class="metric-label">Total recaudado del mes</div><div class="metric-value text-success">{{ recaudado|moneda }}</div></div></div></div>
@@ -30,7 +37,7 @@
 <div class="row g-3 mb-4">
   <div class="col-4"><div class="card metric-card h-100"><div class="card-body"><div class="metric-label">Pagaron</div><div class="metric-value text-success">{{ pagadas }}</div></div></div></div>
   <div class="col-4"><div class="card metric-card h-100"><div class="card-body"><div class="metric-label">Por validar</div><div class="metric-value text-warning">{{ por_validar }}</div></div></div></div>
-  <div class="col-4"><div class="card metric-card h-100"><div class="card-body"><div class="metric-label">Pendientes</div><div class="metric-value text-danger">{{ pendientes }}</div></div></div></div>
+  <div class="col-4"><div class="card metric-card h-100"><div class="card-body"><div class="metric-label">Con saldo pendiente</div><div class="metric-value text-danger">{{ pendientes }}</div></div></div></div>
 </div>
 <div class="card">
 <div class="card-body border-bottom" data-table-filter="vigilancia-tabla" hidden>
@@ -42,7 +49,7 @@
 {% for fila in filas %}<tr data-search-text="{{ fila.casa.codigo }} {{ fila.responsable.nombre_completo }} {{ fila.responsable.telefono|default:'' }}">
   <td><strong>{{ fila.casa.codigo }}</strong></td><td>{{ fila.responsable.nombre_completo }}<div class="small text-muted">{{ fila.responsable.telefono|default:'' }}</div></td>
   <td>{% if fila.cuota %}{{ fila.cuota.monto_pagado|moneda }} de {{ fila.cuota.monto_original|moneda }}{% else %}<span class="text-muted">Sin cuota generada</span>{% endif %}</td>
-  <td>{% if fila.estado == 'PAGADA' %}<span class="badge text-bg-success">Pagó</span>{% elif fila.estado == 'POR_VALIDAR' %}<span class="badge text-bg-warning">Comprobante por validar</span>{% else %}<span class="badge text-bg-danger">Pendiente</span>{% endif %}</td>
+  <td>{% if fila.estado == 'PAGADA' %}<span class="badge text-bg-success">Pagó</span>{% elif fila.estado == 'POR_VALIDAR' %}<span class="badge text-bg-warning">Comprobante por validar</span>{% elif fila.estado == "PARCIAL" %}<span class="badge text-bg-info">Abono aplicado</span> · Saldo {{ fila.cuota.saldo|moneda }}{% else %}<span class="badge text-bg-danger">Pendiente</span>{% endif %}</td>
   <td>{% for canal in fila.canales %}<div>{{ canal }}</div>{% empty %}Sin pago aplicado{% endfor %}</td>
   <td class="text-end">
     {% if fila.estado != 'PAGADA' %}<a class="btn btn-sm btn-outline-success" href="{% url 'pago_efectivo' %}?casa={{ fila.casa.pk|unlocalize }}&mes={{ mes|unlocalize }}&anio={{ anio|unlocalize }}">Registrar efectivo</a>

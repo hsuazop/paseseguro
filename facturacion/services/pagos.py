@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.models import registrar_auditoria
+from comunidad.avisos import Tipo, encolar_aviso
 from facturacion.models import AplicacionPago, CuotaMensual, Pago, ReciboSecuencia
 
 from .cuotas import recalcular_cuota
@@ -109,6 +110,7 @@ def registrar_pago(
             "aplicaciones": [{"cuota_id": c.pk, "monto": str(m)} for c, m in normalizadas],
         },
     )
+    encolar_aviso(pago, Tipo.PAGO)
     return pago
 
 
@@ -140,4 +142,5 @@ def anular_pago(*, pago, motivo, usuario):
         anteriores={"anulado": False},
         nuevos={"anulado": True, "motivo": pago.motivo_anulacion},
     )
+    encolar_aviso(pago, Tipo.ANULACION)
     return pago

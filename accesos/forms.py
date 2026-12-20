@@ -10,7 +10,7 @@ from .fotos import MAX_FOTOS_ENTRADA, MAX_BYTES_FOTO
 class VehiculoColoniaForm(forms.ModelForm):
     class Meta:
         model = VehiculoColonia
-        fields = ('colonia', 'placa', 'propietario', 'telefono', 'marca_modelo', 'color', 'direccion', 'observaciones', 'revisar', 'activo')
+        fields = ('colonia', 'sector', 'placa', 'propietario', 'telefono', 'marca_modelo', 'color', 'direccion', 'observaciones', 'revisar', 'activo')
         widgets = {'direccion': forms.Textarea(attrs={'rows': 2}), 'observaciones': forms.Textarea(attrs={'rows': 3})}
 
     def __init__(self, *args, **kwargs):
@@ -64,7 +64,19 @@ class FotosEntradaInput(forms.ClearableFileInput):
     allow_multiple_selected = True
 
 
-class FotosEntradaField(forms.ImageField):
+class FotoIngresoField(forms.ImageField):
+    def clean(self, data, initial=None):
+        if data and data.size > MAX_BYTES_FOTO:
+            raise forms.ValidationError("Cada foto debe pesar como máximo 8 MB.")
+        foto = super().clean(data, initial)
+        extension = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(foto.image.format)
+        if not extension:
+            raise forms.ValidationError("Usa fotos JPG, PNG o WEBP.")
+        foto.name = "foto" + extension
+        return foto
+
+
+class FotosEntradaField(FotoIngresoField):
     def clean(self, data, initial=None):
         files = data if isinstance(data, (list, tuple)) else ([data] if data else [])
         if not files and self.required:
@@ -73,14 +85,7 @@ class FotosEntradaField(forms.ImageField):
             raise forms.ValidationError(f"Puedes adjuntar hasta {MAX_FOTOS_ENTRADA} fotos por entrada.")
         result = []
         for file in files:
-            if file.size > MAX_BYTES_FOTO:
-                raise forms.ValidationError("Cada foto debe pesar como máximo 8 MB.")
-            valid = super().clean(file, initial)
-            extension = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(valid.image.format)
-            if not extension:
-                raise forms.ValidationError("Usa fotos JPG, PNG o WEBP.")
-            valid.name = "foto" + extension
-            result.append(valid)
+            result.append(super().clean(file, initial))
         return result
 
 

@@ -1,8 +1,33 @@
 # Revisión de comprobantes por tesorería
 
-En **Validar comprobantes** se muestran todas las solicitudes de la residencial,
-con filtros de estado y paginación. Las fotos se amplían al pulsar su miniatura;
-los PDF se abren desde Ver PDF. El archivo original siempre queda disponible.
+Al abrir **Solicitudes de comprobantes**, Tesorería ve primero los **Pendientes**,
+ordenados del más antiguo al más reciente. La pestaña **Rechazados** permite
+consultar los rechazos con el mismo filtro de residente y orden seleccionado.
+Las fotos se amplían al pulsar su miniatura y los PDF se abren desde **Ver PDF**.
+El archivo original siempre queda disponible.
+
+Al inscribirse, desde el portal o en tesorería se puede adjuntar una foto o
+captura directamente desde la galería del iPhone o Android. Se admiten JPEG
+(incluido JFIF), PNG, WebP, GIF, HEIC/HEIF, AVIF, DNG/ProRAW, JPEG XL, TIFF,
+BMP, JPEG 2000 e ICO. Si el teléfono convierte la foto y conserva su nombre
+anterior, la aplicación reconoce el contenido y ajusta la extensión. También
+acepta imágenes sin extensión. El máximo por archivo es de 128 MB para una
+imagen y de 8 MB para un PDF.
+
+Tesorería puede ampliar la foto y abrir el original, incluso cuando el navegador
+necesita una vista previa JPEG. En los archivos animados o con varias imágenes
+la vista previa generada muestra una sola imagen. Para los DNG que requieren un
+códec específico se intenta leer también la previsualización incorporada por
+la cámara.
+
+### Lector de fotos en el servidor
+
+Definí `DJANGO_MAGICK_BIN` con la ruta absoluta a ImageMagick 7 o a su lanzador.
+La instalación debe incluir HEIC/HEIF, AVIF, WebP, DNG (LibRaw), JXL, TIFF y JP2.
+Podés comprobar los lectores con `magick -list format`. Con el mismo entorno
+que usa Django, ejecutá `manage.py test facturacion.test_formatos_comprobante`
+para probar la carga y la generación de vistas previas. Django procesa el archivo
+en el servidor y conserva los bytes originales.
 
 El tesorero puede corregir año y mes antes de **Guardar y aceptar comprobante**.
 Se aplica el pago al período corregido, se conserva el período original y se

@@ -1,0 +1,20 @@
+{% load static %}
+<div data-imagen-colonia>
+{% if widget.is_initial %}
+  <div class="mb-2">
+    <img src="{{ widget.value.url }}" alt="Imagen actual de la colonia"
+         class="rounded" style="display:block; max-width:100%; max-height:10rem; width:auto; height:auto">
+  </div>
+  {% if not widget.required %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="checkbox" name="{{ widget.checkbox_name }}" id="{{ widget.checkbox_id }}"{% if widget.attrs.disabled %} disabled{% endif %}{% if widget.attrs.checked %} checked{% endif %}>
+      <label class="form-check-label" for="{{ widget.checkbox_id }}">Quitar imagen actual</label>
+    </div>
+  {% endif %}
+  <div class="small mb-1">Para reemplazarla, elegí otra imagen.</div>
+{% endif %}
+<input type="{{ widget.type }}" name="{{ widget.name }}"{% include "django/forms/widgets/attrs.html" %}>
+<button type="button" data-descartar-imagen class="btn btn-sm btn-outline-secondary mt-2" hidden>Descartar archivo seleccionado</button>
+<div class="form-text" data-estado-imagen role="status" aria-live="polite"></div>
+</div>
+<script src="{% static 'core/imagen-colonia.js' %}" defer></script>

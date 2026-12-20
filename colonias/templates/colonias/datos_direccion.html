@@ -1,0 +1,8 @@
+{% if vivienda.calle or vivienda.avenida or vivienda.bloque or vivienda.numero %}
+  <dl class="d-flex flex-wrap gap-3 mt-1 mb-0">
+    {% if vivienda.calle %}<div><dt>Calle</dt><dd class="mb-0">{{ vivienda.calle }}</dd></div>{% endif %}
+    {% if vivienda.avenida %}<div><dt>Avenida</dt><dd class="mb-0">{{ vivienda.avenida }}</dd></div>{% endif %}
+    {% if vivienda.bloque %}<div><dt>Bloque</dt><dd class="mb-0">{{ vivienda.bloque }}</dd></div>{% endif %}
+    {% if vivienda.numero %}<div><dt>Número de casa</dt><dd class="mb-0">{{ vivienda.numero }}</dd></div>{% endif %}
+  </dl>
+{% endif %}

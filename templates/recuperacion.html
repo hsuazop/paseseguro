@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es" data-interrumpida="0">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#153b63">
+  <title>Recuperar acceso | Residencial Segura</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#f3f6f9;color:#153b63;font:1rem/1.5 system-ui,sans-serif;padding:1.5rem}
+    main{width:min(100%,28rem);background:white;padding:2rem;border-radius:1rem;border:1px solid #d7e1ea}h1{font-size:1.55rem;line-height:1.2}p{color:#425569}
+    button{padding:.8rem 1rem;font:inherit;font-weight:600;border:0;border-radius:.5rem;background:#153b63;color:white}button:disabled{opacity:.65}
+  </style>
+</head>
+<body><main>
+  <strong>Residencial Segura</strong>
+  <h1>Volver a iniciar sesión</h1>
+  <p>Al recuperar el acceso, se cerrarán las sesiones abiertas de tu cuenta.</p>
+  <p id="estado" role="status" aria-live="polite"></p>
+  <button id="volver" type="button">Cerrar sesiones e ir al login</button>
+</main>
+<script>
+(() => {
+  const clave = 'rs-recuperacion';
+  const interrumpida = document.documentElement.dataset.interrumpida === '1';
+  const estado = document.getElementById('estado');
+  const boton = document.getElementById('volver');
+  if (interrumpida) {
+    history.replaceState(null, '', '/recuperar/');
+    localStorage.setItem(clave, '1');
+    document.querySelector('h1').textContent = 'Estamos recuperando la conexión';
+    document.querySelector('main > p').textContent = 'Si estabas enviando un pago o un formulario, verificá su estado al volver a ingresar.';
+  }
+  let ocupado = false;
+  let temporizador;
+  async function recuperar() {
+    if (ocupado) return;
+    ocupado = true;
+    clearTimeout(temporizador);
+    boton.disabled = true;
+    localStorage.setItem(clave, '1');
+    estado.textContent = 'Conectando con Residencial Segura…';
+    const limite = new AbortController();
+    const vencimiento = setTimeout(() => limite.abort(), 10000);
+    const opciones = {credentials:'same-origin', cache:'no-store', redirect:'error', signal:limite.signal};
+    try {
+      const consulta = await fetch('/recuperar/sesion/', opciones);
+      if (!consulta.ok) throw Error();
+      const datos = await consulta.json();
+      const cierre = await fetch('/recuperar/sesion/', {...opciones, method:'POST',
+        headers:{'X-CSRFToken': datos.csrf}, body:new URLSearchParams({sesion:datos.sesion})});
+      if (cierre.status !== 409 && (!cierre.ok || (await cierre.json()).login !== '/login/')) throw Error();
+      localStorage.setItem('rs-ultimo-cierre', String(Date.now()));
+      localStorage.removeItem(clave);
+      location.replace('/login/');
+    } catch {
+      estado.textContent = 'El servicio todavía no responde. Volveremos a intentar en unos segundos.';
+      boton.textContent = 'Reintentar ahora';
+      boton.disabled = false;
+      ocupado = false;
+      temporizador = setTimeout(recuperar, 10000);
+    } finally { clearTimeout(vencimiento); }
+  }
+  boton.addEventListener('click', recuperar);
+  if (localStorage.getItem(clave)) {
+    window.addEventListener('online', recuperar);
+    recuperar();
+  }
+})();
+</script></body></html>

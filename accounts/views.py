@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from core.models import registrar_auditoria
 from core.pagination import paginar
+from residentes.services import generar_clave_residente
 
 from .forms import CambioPasswordForm, LoginForm, UsuarioForm, generar_password_temporal
 from .models import User
@@ -22,6 +23,8 @@ class AccesoView(LoginView):
 
 @login_required
 def cambiar_password_obligatorio(request):
+    if request.method in ("GET", "HEAD") and not request.user.debe_cambiar_password and request.user.es_residente_portal:
+        return redirect("mi_cuenta")
     form = CambioPasswordForm(request.user, request.POST or None)
     if request.method == "POST" and form.is_valid():
         user = form.save()
@@ -35,7 +38,7 @@ def cambiar_password_obligatorio(request):
             descripcion="El usuario cambio su contraseña.",
         )
         messages.success(request, "Su contraseña fue actualizada correctamente.")
-        return redirect("dashboard")
+        return redirect("super_inicio" if user.is_staff and user.is_superuser else "dashboard")
     return render(request, "accounts/cambiar_password.html", {"form": form})
 
 
@@ -108,14 +111,18 @@ def usuario_reset_password(request, pk):
             raise PermissionDenied
     password = None
     if request.method == "POST":
-        password = generar_password_temporal()
+        if usuario.es_residente_portal:
+            password = generar_clave_residente()
+            usuario.debe_cambiar_password = False
+        else:
+            password = generar_password_temporal()
+            usuario.debe_cambiar_password = True
         usuario.set_password(password)
-        usuario.debe_cambiar_password = True
         usuario.save(update_fields=("password", "debe_cambiar_password"))
         registrar_auditoria(
             usuario=request.user,
             accion="RESET_PASSWORD",
             objeto=usuario,
-            descripcion="Se genero una contraseña temporal para el residente.",
+            descripcion="Se restableció la contraseña de acceso.",
         )
     return render(request, "accounts/reset_password.html", {"usuario_obj": usuario, "password_temporal": password})

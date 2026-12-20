@@ -1,0 +1,50 @@
+<dialog id="dialogo-meses" class="conceptos-pago" aria-labelledby="titulo-meses" data-casa="{{ casa.codigo }}">
+  <h2 id="titulo-meses" tabindex="-1" autofocus>Seleccionar meses</h2>
+  {% if registro_publico %}
+  <fieldset class="registro-modo py-2">
+    <legend class="visually-hidden">Mes que quieres elegir</legend>
+    <input type="radio" id="modo-inicio" name="extremo-periodo" value="inicio" checked><label for="modo-inicio">Primer mes</label>
+    <input type="radio" id="modo-fin" name="extremo-periodo" value="fin"><label for="modo-fin">Último mes</label>
+  </fieldset>
+  {% elif not mes_unico %}
+  {% if form.calendario.inicio_retroactivo %}
+  <p class="small px-3 py-2 mb-0">Seleccione el mes del pago atrasado o empiece por <strong>{{ form.primer_mes_de_pago }}</strong>. Después podrá agregar el mes siguiente.</p>
+  {% else %}
+  <p class="small px-3 py-2 mb-0">Tu pago se aplicará en orden, empezando por <strong>{{ form.primer_mes_de_pago }}</strong>.</p>
+  {% endif %}
+  <div class="d-flex flex-wrap align-items-center justify-content-center">
+    <button type="button" id="ir-mes-pendiente" hidden></button>
+    <button type="button" id="ir-anio-siguiente" class="btn btn-link btn-sm"></button>
+  </div>
+  {% endif %}
+  <div class="conceptos-lista" role="region" aria-label="Meses de pago" tabindex="0">
+    <div id="anios-calendario">
+      {% if mes_unico %}
+      {% for anio in form.anios_calendario %}
+      <section aria-labelledby="anio-{{ anio|stringformat:'d' }}">
+        <h3 id="anio-{{ anio|stringformat:'d' }}">{{ anio|stringformat:'d' }}</h3>
+        {% for mes, nombre in form.mes.field.choices %}
+        <label class="concepto-fila"><span>{{ nombre }} {{ anio|stringformat:'d' }}</span>
+          <input type="radio" name="mes-inscripcion" value="{{ anio|stringformat:'d' }}-{{ mes|stringformat:'02d' }}">
+        </label>
+        {% endfor %}
+      </section>
+      {% endfor %}
+      {% endif %}
+    </div>
+    {% if not mes_unico %}
+    <button id="mas-meses" type="button">Ver más meses</button>
+    {% endif %}
+  </div>
+  <footer>
+    <output id="total-meses" aria-live="polite"></output>
+    <div class="conceptos-acciones">
+      <button type="button" id="cancelar-meses">Cerrar</button>
+      <button type="button" id="guardar-meses">OK</button>
+    </div>
+  </footer>
+</dialog>
+{% if not mes_unico %}
+{{ form.calendario|json_script:"calendario-cuotas" }}
+{{ form.importes|json_script:"importes-cuotas" }}
+{% endif %}

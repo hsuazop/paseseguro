@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block title %}Superadministración | Residencial Segura{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-4"><div><h1 class="page-title">Superadministración</h1><p class="page-subtitle">Residenciales, tarifas de vigilancia y accesos</p></div><a class="btn btn-primary" href="{% url 'super_crear' %}"><i class="bi bi-plus-lg"></i> Crear residencial</a></div>
+<h2 class="h5 mb-3">Residenciales</h2>
+<div class="row g-3">{% for r in residenciales %}<div class="col-md-6 col-xxl-4"><div class="card h-100"><div class="card-body"><div class="d-flex justify-content-between mb-3"><i class="bi bi-buildings fs-3 text-primary"></i>{% if not r.activa %}<span class="badge text-bg-secondary align-self-start">Inactiva</span>{% endif %}</div><h3 class="h5">{{ r.nombre }}</h3><p>{{ r.viviendas }} vivienda{{ r.viviendas|pluralize:"s" }}</p><a class="stretched-link" href="{% url 'super_detalle' r.pk %}">Administrar residencial</a></div></div></div>{% empty %}<div class="col"><div class="card card-body"><h3 class="h5">Aún no hay residenciales</h3><p class="mb-0">Cree la primera residencial para configurar sus cuotas y registrar su equipo.</p></div></div>{% endfor %}</div>
+{% endblock %}

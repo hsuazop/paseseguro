@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% load app_tags %}
+{% block title %}Pagos de {{ residente.nombre_completo }} | Residencial Segura{% endblock %}
+{% block content %}
+<a href="{% url 'tesoreria_residentes' %}{% if puede_elegir_colonia %}?colonia={{ colonia.pk|stringformat:'d' }}{% endif %}">Volver a residentes</a>
+<h1 class="page-title mt-3" id="pagos-titulo">Pagos de {{ residente.nombre_completo }}</h1>
+<p class="page-subtitle">{{ colonia.nombre }}</p>
+
+<div class="card"><div class="table-responsive">
+  <table data-mobile-cards class="table align-middle mb-0" aria-labelledby="pagos-titulo">
+    <thead><tr>
+      <th scope="col">Año</th>
+      <th scope="col">Mes de la cuota</th>
+      <th scope="col">Monto aplicado</th>
+      <th scope="col">Forma de pago</th>
+      <th scope="col">Fecha de pago</th>
+    </tr></thead>
+    <tbody>
+      {% for aplicacion in page_obj %}
+        <tr>
+          <td>{{ aplicacion.cuota_mensual.anio|stringformat:'d' }}</td>
+          <td>{{ aplicacion.cuota_mensual.get_mes_display }}</td>
+          <td class="fw-semibold text-nowrap">{{ aplicacion.monto_aplicado|moneda }}</td>
+          <td>{{ aplicacion.pago.get_metodo_pago_display }}</td>
+          <td class="text-nowrap">{{ aplicacion.pago.fecha_pago|date:'d/m/Y' }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="text-center text-muted py-4">Este residente todavía no tiene pagos registrados en esta residencial.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+{% include 'components/pagination.html' %}
+{% endblock %}

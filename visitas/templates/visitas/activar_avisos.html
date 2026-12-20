@@ -1,0 +1,10 @@
+{% load static %}
+<section class="resident-card mb-3" data-push-panel data-avisos-visita aria-label="Notificaciones">
+  {% csrf_token %}
+  <p class="mb-2" role="status" data-push-status>Recibe un aviso en este dispositivo cuando el guardia confirme el ingreso de tu visita.</p>
+  <button class="btn btn-outline-primary" type="button" data-push-enable><i class="bi bi-bell me-1"></i>Activar avisos de visitas</button>
+  <a class="btn btn-primary" data-push-android hidden>Continuar en Android</a>
+  <button class="btn btn-primary" type="button" data-push-test hidden>Probar en 10 segundos</button>
+  <button class="btn btn-outline-secondary" type="button" data-push-disable hidden>Desactivar avisos en este dispositivo</button>
+</section>
+<script defer src="{% static 'core/push.js' %}?v=android130"></script>

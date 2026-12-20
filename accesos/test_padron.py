@@ -3,6 +3,7 @@ from pathlib import Path
 from io import StringIO
 from openpyxl import Workbook
 from django.test import TestCase, Client
+from django.urls import reverse
 from django.core.management import call_command
 from accounts.models import User, UsuarioColonia
 from colonias.models import Colonia
@@ -39,6 +40,49 @@ class PadronTests(TestCase):
         self.assertEqual(response.status_code,302)
         obj.refresh_from_db(); self.assertEqual(obj.colonia,self.a); self.assertFalse(obj.activo)
         self.assertContains(self.client.get('/vehiculos-residencial/?q=actualizado&estado=inactivos'), 'HCC1234')
+
+    def test_padrón_por_residencial_sector_placa_y_pagina(self):
+        admin = User.objects.create_superuser('super_padron')
+        self.client.force_login(admin)
+        pagina = reverse('padron_vehicular')
+        panel = self.client.get(reverse('super_detalle', args=[self.a.pk]))
+        self.assertContains(panel, f'href="{pagina}?colonia={self.a.pk}">Ver vehículos</a>')
+        VehiculoColonia.objects.bulk_create([
+            VehiculoColonia(colonia=self.a, placa=f'HZZ{2000 + n}', sector=2) for n in range(26)
+        ])
+        VehiculoColonia.objects.create(colonia=self.a, placa='HZZ0999')
+        self.ajeno.sector = 2
+        self.ajeno.save()
+        params = {'colonia': self.a.pk, 'sector': '2', 'q': 'HZZ'}
+        lista = self.client.get(pagina, params)
+        self.assertEqual(lista.context['pagina'].paginator.count, 26)
+        self.assertContains(lista, f'colonia={self.a.pk}&amp;sector=2&amp;q=HZZ&amp;page=2')
+        self.assertNotContains(lista, 'HZZ0999')
+        segunda = self.client.get(pagina, {**params, 'page': '2'})
+        self.assertContains(segunda, 'HZZ2025')
+        busqueda = self.client.get(pagina, {**params, 'q': 'hzz-2025'})
+        self.assertEqual(busqueda.context['pagina'].paginator.count, 1)
+        sin_sector = self.client.get(pagina, {'colonia': self.a.pk, 'sector': 'sin'})
+        self.assertContains(sin_sector, 'HZZ0999')
+        self.assertNotContains(sin_sector, self.ajeno.propietario)
+
+    def test_alta_y_edicion_desde_residencial_conservan_la_seleccion(self):
+        admin = User.objects.create_superuser('super_sector')
+        self.client.force_login(admin)
+        filtro = f'?colonia={self.a.pk}'
+        lista = reverse('padron_vehicular') + filtro
+        crear = reverse('padron_vehicular_crear') + filtro
+        self.assertContains(self.client.get(lista), f'href="{crear}"')
+        respuesta = self.client.post(crear, {'placa': 'HBB1111', 'sector': '3', 'colonia': self.b.pk, 'activo': 'on'})
+        self.assertRedirects(respuesta, lista)
+        v = VehiculoColonia.objects.get(placa='HBB1111')
+        self.assertEqual((v.colonia_id, v.sector), (self.a.pk, 3))
+        ajeno_url = reverse('padron_vehicular_editar', args=[self.ajeno.pk]) + filtro
+        self.assertEqual(self.client.get(ajeno_url).status_code, 404)
+        editar = reverse('padron_vehicular_editar', args=[v.pk]) + filtro
+        self.assertRedirects(self.client.post(editar, {'placa': 'HBB1111', 'sector': ''}), lista)
+        v.refresh_from_db()
+        self.assertIsNone(v.sector)
 
     def test_otros_roles_y_sin_asignacion(self):
         for rol in ('GUARDIA','RESIDENTE'):

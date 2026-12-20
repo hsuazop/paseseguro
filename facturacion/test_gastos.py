@@ -1,14 +1,16 @@
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
 
 from django.test import Client, TestCase
 from django.urls import reverse
+from openpyxl import load_workbook
 
 from accounts.models import User, UsuarioColonia
 from colonias.models import Casa, Colonia
 from core.models import AuditLog
 from residentes.models import Responsable
-from .models import CuotaMensual, GastoMensual
+from .models import CuotaMensual, GastoMensual, Pago
 from .services import anular_pago, registrar_pago
 
 
@@ -120,6 +122,54 @@ class GastosTests(TestCase):
         self.assertEqual(response.context["recaudado"], 0)
         self.assertEqual(response.context["gastos"], 0)
         self.assertEqual(response.context["saldo"], 0)
+
+    def test_pagos_y_excel_concilian_meses_y_exportan_todo_el_historial_propio(self):
+        octubre, noviembre = self.cuota(10), self.cuota(11)
+        pago = registrar_pago(casa=self.casa, responsable=self.persona, fecha_pago=date(2026, 12, 1),
+            monto_total=700, metodo_pago="EFECTIVO", usuario=self.tesorero,
+            aplicaciones=[{"cuota_id": octubre.pk, "monto": 500}, {"cuota_id": noviembre.pk, "monto": 200}])
+        self.gasto(monto="75.25")
+        self.gasto(anio=2025, mes=12, monto="200.10", descripcion="=Texto del comprobante")
+        GastoMensual.objects.create(colonia=self.otra, registrado_por=self.tesorero, **self.datos)
+        ajena = Casa.objects.create(colonia=self.otra, codigo="AJENA", responsable_actual=self.persona)
+        def recibo(casa, numero, anulado):
+            return Pago(colonia=casa.colonia, casa=casa, responsable=self.persona, numero_recibo=numero,
+                        usuario_que_registra=self.tesorero, monto_total=10, fecha_pago=date(2026, 12, 1),
+                        metodo_pago="EFECTIVO", anulado=anulado)
+        Pago.objects.bulk_create([recibo(self.casa, f"ANU-{n}", True) for n in range(25)]
+                                 + [recibo(ajena, "REC-AJENO", False)])
+        ruta = reverse("pagos_lista")
+        pagina = self.client.get(ruta, {"page": 2, "colonia": self.otra.pk})
+        self.assertEqual(pagina.context["pagos"].paginator.count, 26)
+        self.assertEqual(len(pagina.context["pagos"]), 1)
+        meses = {(fila["anio"], fila["mes"]): fila["saldo"] for fila in pagina.context["resumen_mensual"]}
+        self.assertEqual(meses, {(2026, 11): Decimal("124.75"), (2026, 10): 500, (2025, 12): Decimal("-200.10")})
+        self.assertEqual(pagina.context["totales"]["saldo"], Decimal("424.65"))
+        self.assertContains(pagina, "Descargar Excel completo")
+        with self.subTest("La búsqueda y la página no recortan la descarga"):
+            descarga = self.client.get(ruta, {"formato":"xlsx", "page":2, "q":"inexistente", "colonia":self.otra.pk})
+            self.assertEqual(descarga.status_code, 200)
+            libro = load_workbook(BytesIO(descarga.content), read_only=True)
+            try:
+                resumen = list(libro["Resumen mensual"].values)
+                self.assertEqual(resumen[-1][2:], (700, 275.35, 424.65))
+                self.assertEqual({(f[1].year, f[1].month): Decimal(str(f[4])) for f in resumen[1:-1]}, meses)
+                recibos = list(libro["Pagos"].values)[1:]
+                self.assertEqual(len(recibos), 26)
+                self.assertEqual({f[2] for f in recibos}, {self.colonia.nombre})
+                self.assertEqual(sum(f[7] == "Anulado" for f in recibos), 25)
+                aplicaciones = list(libro["Aplicaciones"].values)[1:]
+                self.assertEqual({(f[0], f[2].month, f[5]) for f in aplicaciones},
+                                 {(pago.numero_recibo, 10, 500), (pago.numero_recibo, 11, 200)})
+                gastos = list(libro["Gastos"].rows)[1:]
+                self.assertEqual(len(gastos), 2)
+                literal = next(f[4] for f in gastos if f[4].value.startswith("="))
+                self.assertEqual(literal.data_type, "s")
+            finally:
+                libro.close()
+        for rol in ("GUARDIA", "RESIDENTE"):
+            self.client.force_login(User.objects.create_user(rol, rol=rol))
+            self.assertEqual(self.client.get(ruta, {"formato": "xlsx"}).status_code, 403)
 
     def test_administrador_solo_elige_colonias_permitidas(self):
         admin = User.objects.create_user("admin", rol="ADMINISTRADOR")

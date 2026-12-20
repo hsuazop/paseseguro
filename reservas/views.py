@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from accounts.models import User
 from accounts.permissions import ROLES_FINANCIEROS, fijar_colonia_formulario, colonias_permitidas, roles_requeridos
 from residentes.access import casa_del_residente
+from comunidad.avisos import Tipo, encolar_aviso
 
 from .forms import AreaComunForm, ReservaForm, RevisarReservaForm
 from .models import AreaComun, Reserva
@@ -39,7 +40,10 @@ def reserva_crear(request, casa_id, area_id=None):
         reserva.usuario = request.user
         reserva.estado = Reserva.Estado.PENDIENTE if reserva.area.requiere_aprobacion else Reserva.Estado.APROBADA
         reserva.full_clean()
-        reserva.save()
+        with transaction.atomic():
+            reserva.save()
+            if reserva.estado == Reserva.Estado.APROBADA:
+                encolar_aviso(reserva, Tipo.RESERVA)
         messages.success(request, "Reservación enviada correctamente.")
         return redirect("areas_lista", casa_id=casa.pk)
     return render(request, "reservas/formulario.html", {"casa": casa, "area": area, "form": form})
@@ -79,12 +83,15 @@ def reserva_revisar(request, pk):
                 reserva = Reserva.objects.select_for_update().get(pk=reserva.pk)
                 if reserva.estado == Reserva.Estado.CANCELADA:
                     raise ValidationError('La reservación fue cancelada por el residente y no puede reactivarse.')
+                anterior = reserva.estado
                 reserva.estado = form.cleaned_data['estado']
                 if reserva.estado == Reserva.Estado.APROBADA:
                     reserva.full_clean()
                 reserva.observacion_revision = form.cleaned_data['observacion']
                 reserva.revisado_por = request.user
                 reserva.save(update_fields=('estado', 'observacion_revision', 'revisado_por', 'updated_at'))
+                if reserva.estado != anterior:
+                    encolar_aviso(reserva, Tipo.RESERVA)
         except ValidationError as exc:
             form.add_error(None, ' '.join(exc.messages))
         else:

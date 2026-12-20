@@ -12,7 +12,26 @@ a:focus-visible, button:focus-visible { outline: 3px solid #2d7fb8; outline-offs
 .app-navbar .btn-outline-light { min-width: var(--touch-target); min-height: var(--touch-target); }
 .app-sidebar .nav-link.active { background: #e4eff9; color: #12365c; box-shadow: inset 3px 0 #2d7fb8; }
 .app-sidebar .action-link.active { color: #fff; background: var(--brand-dark); }
-.app-sidebar .offcanvas-body { overflow-y: auto; overscroll-behavior-y: contain; }
+.app-sidebar .offcanvas-body { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+.app-sidebar .nav { flex-shrink: 0; flex-wrap: nowrap; }
+.sidebar-group summary {
+  display: flex; align-items: center; gap: .6rem; min-height: 44px;
+  padding: .55rem .8rem; border-radius: .65rem; color: var(--brand-dark);
+  font-weight: 600; list-style: none; cursor: pointer;
+}
+.sidebar-group summary::-webkit-details-marker { display: none; }
+.sidebar-group summary::after {
+  content: ""; flex: none; width: .48rem; height: .48rem; margin-inline: auto .15rem;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.sidebar-group[open] > summary::after { transform: rotate(225deg); }
+.sidebar-group[open] > summary, .sidebar-group summary:hover { background: #edf4fa; }
+.sidebar-group summary:focus-visible { outline: 3px solid #2d7fb8; outline-offset: -3px; }
+.sidebar-group-links { margin: .25rem 0 .5rem .7rem; padding-left: .4rem; border-left: 1px solid var(--line); }
+@media screen and (min-width: 1400px) {
+  .app-sidebar { display: flex; flex-direction: column; }
+  .app-sidebar .offcanvas-body { flex: 1 1 auto; }
+}
 .sidebar-account { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .login-layout { min-height: calc(100svh - 3rem); padding-block: 1.5rem; }
 .mobile-cell-label { display: none; }

@@ -1,1 +1,5 @@
-{% include 'components/error_page.html' with titulo='Vuelve a abrir el formulario' mensaje='La sesión del formulario venció o no se pudo verificar. Vuelve a abrirlo y revisa tus datos antes de enviarlo.' destino=request.path accion='Abrir formulario nuevamente' %}
+{% if codigo_soporte %}
+  {% include 'components/error_page.html' with titulo='No se pudo enviar el comprobante' mensaje='Este intento no guardó el comprobante. Volvé a abrir el formulario, seleccioná los meses y adjuntá el archivo de nuevo.' destino=request.path accion='Volver a abrir el formulario' %}
+{% else %}
+  {% include 'components/error_page.html' with titulo='Vuelve a abrir el formulario' mensaje='La sesión del formulario venció o no se pudo verificar. Vuelve a abrirlo y revisa tus datos antes de enviarlo.' destino=request.path accion='Abrir formulario nuevamente' %}
+{% endif %}

@@ -10,14 +10,16 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from accounts.forms import generar_password_temporal
 from accounts.models import User
 from accounts.permissions import ROLES_FINANCIEROS, colonia_actual, roles_requeridos
+from colonias.forms import TipoViviendaForm
 from colonias.models import Casa
+from facturacion.models import AplicacionPago, CuotaMensual
+from facturacion.services.cuotas import clasificar_vivienda
 from core.models import registrar_auditoria
 from core.pagination import paginar
 from .models import RegistroPublico, Responsable
-from .services import crear_usuario_residente, enviar_credenciales_residente
+from .services import crear_usuario_residente, enviar_credenciales_residente, generar_clave_residente
 
 
 class CorreoResidenteForm(forms.Form):
@@ -52,10 +54,30 @@ def lista(request):
     _, colonia = colonia_actual(request)
     buscar = request.GET.get("q", "").strip()
     residentes = _residentes(colonia, buscar).select_related("registropublico").prefetch_related(
-        Prefetch("casas_actuales", queryset=Casa.objects.filter(colonia=colonia).order_by("codigo"), to_attr="casas_locales"),
+        Prefetch("casas_actuales", queryset=Casa.objects.filter(colonia=colonia).prefetch_related("clasificaciones").order_by("codigo"), to_attr="casas_locales"),
     ).order_by("nombre_completo", "pk")
     return render(request, "residentes/tesoreria_lista.html", {
         "colonia": colonia, "buscar": buscar, "page_obj": paginar(request, residentes),
+    })
+
+
+@roles_requeridos(*ROLES_FINANCIEROS)
+@never_cache
+@require_safe
+def pagos(request, pk):
+    _, colonia = colonia_actual(request)
+    residente = get_object_or_404(_residentes(colonia), pk=pk)
+    aplicaciones = (
+        AplicacionPago.objects.filter(
+            pago__colonia=colonia, pago__responsable=residente, pago__anulado=False,
+            cuota_mensual__colonia=colonia, cuota_mensual__responsable=residente,
+        )
+        .exclude(cuota_mensual__estado=CuotaMensual.Estado.ANULADA)
+        .select_related("pago", "cuota_mensual")
+        .order_by("-cuota_mensual__anio", "-cuota_mensual__mes", "-pago__fecha_pago", "-pk")
+    )
+    return render(request, "residentes/tesoreria_pagos.html", {
+        "residente": residente, "colonia": colonia, "page_obj": paginar(request, aplicaciones),
     })
 
 
@@ -65,8 +87,7 @@ def _puede_editar(residente, usuario, colonia):
     if RegistroPublico.objects.filter(responsable=residente, confirmado=False).exclude(colonia=colonia).exists():
         return False
     return usuario is None or (
-        usuario.rol == User.Rol.RESIDENTE and usuario.is_active and not usuario.is_staff and not usuario.is_superuser
-        and not usuario.groups.exists() and not usuario.user_permissions.exists()
+        usuario.is_active and usuario.es_residente_portal
         and not usuario.asignaciones_colonia.filter(activa=True).exclude(colonia=colonia).exists()
     )
 
@@ -107,12 +128,12 @@ def _guardar(request, pk, colonia, accion, correo):
     if usuario is None:
         usuario, clave = crear_usuario_residente(residente)
     else:
-        clave = generar_password_temporal()
+        clave = generar_clave_residente()
         usuario.set_password(clave)
-        usuario.debe_cambiar_password = True
+        usuario.debe_cambiar_password = False
         usuario.save(update_fields=["password", "debe_cambiar_password"])
     registrar_auditoria(usuario=request.user, accion="RESET_PASSWORD", objeto=usuario,
-                        descripcion="Tesorería generó una contraseña temporal para el residente.")
+                        descripcion="Tesorería restableció la contraseña de acceso del residente.")
     return usuario, clave
 
 
@@ -149,3 +170,18 @@ def acceso(request, pk):
         "version": _version(residente, residente.usuario) if editable else "",
         "resultado": resultado if editable else None,
     })
+
+
+@roles_requeridos(*ROLES_FINANCIEROS)
+@require_http_methods(["GET", "POST"])
+def tipo_vivienda(request, pk):
+    _, colonia = colonia_actual(request)
+    casa = get_object_or_404(Casa, pk=pk, colonia=colonia, activa=True)
+    form = TipoViviendaForm(request.POST if request.method == "POST" else None, colonia=colonia, initial={
+        "tipo_vivienda": casa.clasificaciones.values_list("tipo", flat=True).first(),
+    })
+    if form.is_valid():
+        clasificar_vivienda(casa, form.cleaned_data["tipo_vivienda"], request.user)
+        messages.success(request, "Tipo de vivienda y cuota mensual actualizados.")
+        return redirect("tesoreria_residentes")
+    return render(request, "core/formulario.html", {"form": form, "titulo": f"Tipo de vivienda · {casa.codigo}"})

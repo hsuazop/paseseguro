@@ -1,0 +1,16 @@
+<details data-reemplazo-comprobante class="text-start" style="max-width: 19rem; min-width: 0" {% if revision.files.archivo_reemplazo or revision.archivo_reemplazo.errors %}open{% endif %}>
+  <summary class="btn btn-sm btn-outline-primary"><i class="bi bi-image me-1" aria-hidden="true"></i>Cambiar foto</summary>
+  <div class="mt-2">
+    <label class="form-label" for="{{ revision.archivo_reemplazo.id_for_label }}">Nuevo comprobante</label>
+    {{ revision.archivo_reemplazo }}
+    <div class="form-text" id="{{ revision.archivo_reemplazo.auto_id }}_helptext">{{ revision.archivo_reemplazo.help_text }} El archivo se guardará al enviar la revisión.</div>
+    {% if revision.files.archivo_reemplazo %}
+      <p data-reintentar-archivo class="small text-danger mt-2 mb-0">Volvé a elegir el archivo para enviarlo con la revisión.</p>
+    {% endif %}
+    <figure data-vista-reemplazo class="mt-2 mb-0" hidden>
+      <img class="img-fluid rounded border" style="max-height: 10rem" alt="Vista previa de la nueva foto">
+    </figure>
+    <p data-aviso-vista class="form-text mb-0" role="status" hidden>Este navegador no puede mostrar una miniatura. Podés enviar el archivo original.</p>
+    <button data-descartar-reemplazo class="btn btn-sm btn-link px-0 mt-1" type="button" hidden>Descartar cambio de archivo</button>
+  </div>
+</details>

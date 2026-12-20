@@ -11,6 +11,7 @@ from .fotos import almacenamiento_fotos_entrada, ruta_foto_entrada
 class VehiculoColonia(TimeStampedModel):
     """Independent census: the only relationship is the residential community."""
     colonia = models.ForeignKey('colonias.Colonia', on_delete=models.PROTECT, related_name='padron_vehicular')
+    sector = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
     placa = models.CharField(max_length=80, blank=True, db_index=True)
     propietario = models.CharField('nombre del propietario', max_length=250, blank=True)
     telefono = models.CharField('teléfono', max_length=150, blank=True)

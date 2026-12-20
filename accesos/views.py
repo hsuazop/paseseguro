@@ -17,6 +17,7 @@ from accounts.permissions import ROLES_ACCESO, colonia_actual, colonias_permitid
 from colonias.models import Casa
 from core.pagination import paginar
 from residentes.access import casa_del_residente
+from visitas.models import RegistroAcceso
 
 from .forms import RegistroEntradaForm, VehiculoForm
 from .models import FotoEntrada, RegistroVehicular, Vehiculo
@@ -96,12 +97,34 @@ def registrar_salida(request, pk):
     return redirect("dashboard_guardia")
 
 
-@roles_requeridos(*ROLES_ACCESO)
+def _entradas_visibles(usuario):
+    registros = RegistroVehicular.objects.filter(colonia__in=colonias_permitidas(usuario))
+    if usuario.rol == User.Rol.TESORERO and not usuario.es_superadmin:
+        registros = registros.filter(guardia_entrada__rol=User.Rol.GUARDIA).exclude(
+            tipo_acceso=RegistroVehicular.TipoAcceso.RESIDENTE
+        )
+    return registros
+
+
+@roles_requeridos(*ROLES_ACCESO, User.Rol.TESORERO)
+@never_cache
 def historial_accesos(request):
     colonias, colonia = _colonia_operativa(request)
-    registros = RegistroVehicular.objects.filter(colonia=colonia) if colonia else RegistroVehicular.objects.none()
-    registros = registros.annotate(total_fotos=Count("fotos")).select_related("casa_destino", "responsable_destino", "guardia_entrada", "guardia_salida").order_by("-fecha_entrada", "-pk")
+    tesorero = request.user.rol == User.Rol.TESORERO and not request.user.es_superadmin
     buscar = request.GET.get("q", "").strip()
+    if tesorero and request.GET.get("tipo") == "programadas":
+        accesos = RegistroAcceso.objects.filter(
+            visita__casa__colonia=colonia, registrado_por__rol=User.Rol.GUARDIA,
+        ).select_related("visita__casa", "visita__creado_por__responsable", "registrado_por").order_by("-created_at", "-pk")
+        if buscar:
+            accesos = accesos.filter(Q(visita__nombre_visitante__icontains=buscar) | Q(visita__casa__codigo__icontains=buscar)
+                                     | Q(datos_ingreso__residente__icontains=buscar) | Q(datos_ingreso__visitante__icontains=buscar)
+                                     | Q(datos_ingreso__casa__icontains=buscar) | Q(visita__creado_por__responsable__nombre_completo__icontains=buscar))
+        return render(request, "accesos/visitas_tesoreria.html", {
+            "page_obj": paginar(request, accesos, por_pagina=30), "programadas": True, "buscar": buscar, "colonia": colonia,
+        })
+    registros = _entradas_visibles(request.user).filter(colonia=colonia)
+    registros = registros.annotate(total_fotos=Count("fotos")).select_related("casa_destino", "responsable_destino", "guardia_entrada", "guardia_salida").order_by("-fecha_entrada", "-pk")
     if buscar:
         registros = registros.filter(
             Q(placa__icontains=buscar)
@@ -112,23 +135,22 @@ def historial_accesos(request):
     page_obj = paginar(request, registros, por_pagina=30)
     return render(
         request,
-        "accesos/historial.html",
+        "accesos/visitas_tesoreria.html" if tesorero else "accesos/historial.html",
         {"registros": page_obj, "page_obj": page_obj, "colonias": colonias, "colonia": colonia, "buscar": buscar},
     )
 
 
-@roles_requeridos(*ROLES_ACCESO)
+@roles_requeridos(*ROLES_ACCESO, User.Rol.TESORERO)
 @never_cache
 def fotos_entrada(request, pk):
-    registro = get_object_or_404(RegistroVehicular.objects.select_related("colonia", "guardia_entrada"),
-        pk=pk, colonia__in=colonias_permitidas(request.user))
+    registro = get_object_or_404(_entradas_visibles(request.user).select_related("colonia", "guardia_entrada"), pk=pk)
     return render(request, "accesos/fotos_entrada.html", {"registro": registro, "fotos": registro.fotos.all()})
 
 
-@roles_requeridos(*ROLES_ACCESO)
+@roles_requeridos(*ROLES_ACCESO, User.Rol.TESORERO)
 @never_cache
 def foto_entrada_archivo(request, pk):
-    foto = get_object_or_404(FotoEntrada, pk=pk, registro__colonia__in=colonias_permitidas(request.user))
+    foto = get_object_or_404(FotoEntrada, pk=pk, registro__in=_entradas_visibles(request.user))
     try:
         archivo = foto.archivo.open("rb")
     except FileNotFoundError:

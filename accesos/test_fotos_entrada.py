@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from accounts.models import User, UsuarioColonia
 from colonias.models import Casa, Colonia
+from visitas.models import Visita
 from .models import FotoEntrada, RegistroVehicular
 
 
@@ -148,13 +149,47 @@ class FotosEntradaTests(TestCase):
         urls = [reverse("fotos_entrada", args=[foto.registro_id]), reverse("foto_entrada_archivo", args=[foto.pk])]
         for rol in ("GUARDIA", "ADMINISTRADOR", "RESIDENTE", "TESORERO"):
             user = User.objects.create_user("otro-" + rol, rol=rol)
-            UsuarioColonia.objects.create(usuario=user, colonia=self.otra if rol in ("GUARDIA", "ADMINISTRADOR") else self.colonia)
+            UsuarioColonia.objects.create(usuario=user, colonia=self.colonia if rol == "RESIDENTE" else self.otra)
             self.client.force_login(user)
             for url in urls:
-                self.assertEqual(self.client.get(url).status_code, 404 if rol in ("GUARDIA", "ADMINISTRADOR") else 403)
+                self.assertEqual(self.client.get(url).status_code, 403 if rol == "RESIDENTE" else 404)
         self.client.logout()
         for url in urls:
             self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_tesorero_consulta_visitas_de_su_residencial(self):
+        self.client.post(self.url, {"fotos": self.foto()})
+        foto = FotoEntrada.objects.get()
+        tesorero = User.objects.create_user("tesorero", rol="TESORERO")
+        UsuarioColonia.objects.create(usuario=tesorero, colonia=self.colonia)
+        for colonia, nombre in [(self.colonia, "Visitante local"), (self.otra, "Visitante externo")]:
+            casa = Casa.objects.create(colonia=colonia, codigo="Casa de prueba")
+            visita = Visita.objects.create(casa=casa, creado_por=self.guardia, nombre_visitante=nombre,
+                                           fecha_inicio=timezone.now())
+            visita.accesos.create(registrado_por=self.guardia)
+            RegistroVehicular.objects.create(colonia=colonia, conductor=nombre, guardia_entrada=self.guardia)
+        propia = Casa.objects.get(colonia=self.colonia, codigo="Casa de prueba")
+        Visita.objects.create(casa=propia, creado_por=self.guardia, nombre_visitante="Solo invitado", fecha_inicio=timezone.now())
+        self.client.force_login(tesorero)
+        url = reverse("historial_accesos")
+        for tipo in ("porteria", "programadas"):
+            pagina = self.client.get(url, {"tipo": tipo, "colonia": self.otra.pk})
+            self.assertContains(pagina, "Visitante local")
+            self.assertNotContains(pagina, "Visitante externo")
+            self.assertNotContains(pagina, "Solo invitado")
+            self.assertNotContains(pagina, f'href="{reverse("registrar_entrada")}"')
+        galeria = reverse("fotos_entrada", args=[foto.registro_id])
+        archivo = reverse("foto_entrada_archivo", args=[foto.pk])
+        self.assertContains(self.client.get(url), galeria)
+        self.assertContains(self.client.get(galeria), archivo)
+        self.assertEqual(self.client.get(archivo).status_code, 200)
+        for ruta in [self.url, reverse("registrar_salida", args=[foto.registro_id]),
+                     reverse("visita_registrar_acceso", args=[visita.pk])]:
+            self.assertEqual(self.client.post(ruta).status_code, 403)
+        RegistroVehicular.objects.filter(pk=foto.registro_id).update(tipo_acceso="RESIDENTE")
+        self.assertNotContains(self.client.get(url), galeria)
+        self.assertEqual(self.client.get(archivo).status_code, 404)
+        self.assertEqual(self.client.get(galeria).status_code, 404)
 
     def test_csrf_se_mantiene_y_boton_de_camara(self):
         c = Client(enforce_csrf_checks=True)

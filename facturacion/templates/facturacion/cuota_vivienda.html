@@ -1,0 +1,1 @@
+{% load app_tags %}{% if vivienda %}<p class="mb-3">Vivienda {{ vivienda.codigo }} · {{ tipo }}<br>Cuota mensual vigente <strong>{{ monto|moneda }}</strong>{% if mes_registrado %}<br>Cuota registrada para {{ mes_registrado.periodo }} <strong>{{ mes_registrado.monto_original|moneda }}</strong> · saldo {{ mes_registrado.saldo|moneda }}{% endif %}</p>{% endif %}

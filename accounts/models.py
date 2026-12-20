@@ -33,6 +33,12 @@ class User(AbstractUser):
     def es_superadmin(self):
         return self.is_superuser
 
+    @property
+    def es_residente_portal(self):
+        if self.rol != self.Rol.RESIDENTE or self.is_staff or self.is_superuser:
+            return False
+        return self.pk is None or (not self.groups.exists() and not self.user_permissions.exists())
+
 
 class UsuarioColonia(TimeStampedModel):
     usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name="asignaciones_colonia")
@@ -48,3 +54,11 @@ class UsuarioColonia(TimeStampedModel):
 
     def __str__(self):
         return f"{self.usuario} - {self.colonia}"
+
+
+class RecuperacionClave(models.Model):
+    usuario = models.OneToOneField(User, on_delete=models.CASCADE, primary_key=True)
+    clave_hash = models.CharField(max_length=128)
+    firma_cuenta = models.CharField(max_length=64)
+    creada_en = models.DateTimeField()
+    expira_en = models.DateTimeField()

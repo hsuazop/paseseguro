@@ -1,8 +1,18 @@
 {% extends 'portal/base_portal.html' %}{% load app_tags %}
 {% block title %}Inicio{% endblock %}
 {% block content %}
-<section class="resident-welcome"><div class="community-mark"><i class="bi bi-buildings-fill"></i></div><div><p class="welcome-kicker">Bienvenido</p><h1>{{ responsable.nombre_completo }}</h1><p>{% firstof casa.colonia.nombre registro.colonia.nombre %} · Casa {% firstof casa.codigo registro.descripcion_casa %}</p></div></section>
+<section class="resident-welcome"><div class="community-mark"><i class="bi bi-buildings-fill"></i></div><div><p class="welcome-kicker">Bienvenido</p><h1>{{ responsable.nombre_completo }}</h1><p>{% firstof casa.colonia.nombre registro.colonia.nombre %} · Vivienda {% firstof casa.codigo registro.descripcion_casa %}</p></div></section>
+{% cuota_vivienda casa %}
 {% include "residentes/cuentas_inicio.html" %}
+{% if casa and user.rol == 'RESIDENTE' %}
+  {% if ingresos_visitas %}<section class="resident-section">
+    <h2 class="h5">Ingresos de tus visitas</h2>
+    {% for ingreso in ingresos_visitas %}
+      <a class="d-block mb-2" href="{% url 'visita_detalle' casa.pk ingreso.visita_id %}#ingresos">{{ ingreso.datos_ingreso.visitante }} ingresó el {{ ingreso.created_at|date:'d/m/Y' }} a las {{ ingreso.created_at|date:'H:i' }}.</a>
+    {% endfor %}
+  </section>{% endif %}
+  {% include 'visitas/activar_avisos.html' %}
+{% endif %}
 {% if registro %}
 <p class="alert alert-info">Tesorería está confirmando tu casa. Ya puedes enviar tu comprobante de vigilancia y actualizar tu perfil.</p>
 {% else %}

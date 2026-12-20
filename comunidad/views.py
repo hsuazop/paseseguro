@@ -19,6 +19,8 @@ from .forms import (
     SolicitudMensajeForm,
 )
 from .models import AlertaSOS, Clasificado, Comunicado, DirectorioEntrada, DocumentoComunidad, SolicitudMensaje
+from .avisos import Tipo, encolar_aviso
+from .sos import registrar_alerta
 
 
 def _exigir_residente(user):
@@ -71,11 +73,12 @@ def alerta_sos(request, casa_id):
         alerta.casa = casa
         alerta.colonia = casa.colonia
         alerta.usuario = request.user
-        from .push import encolar
-        with transaction.atomic():
-            alerta.save()
-            encolar(alerta)
-        messages.success(request, "SOS registrado. Los guardias pueden verlo en su bandeja; se notificará a los dispositivos habilitados. Si existe peligro inmediato, utiliza también el canal de emergencia de tu residencial.")
+        registrar_alerta(alerta)
+        messages.success(request, (
+            f"SOS registrado para los guardias de {casa.colonia.nombre}. "
+            "Pueden verlo en su bandeja y recibir el aviso en sus dispositivos habilitados. "
+            "Si existe peligro inmediato, utiliza también el canal de emergencia de tu residencial."
+        ))
         return redirect("portal_residente", casa_id=casa.pk)
     return render(request, "comunidad/sos.html", {"casa": casa, "form": form})
 
@@ -148,7 +151,9 @@ def solicitud_responder(request, pk):
         solicitud.respuesta = form.cleaned_data["respuesta"]
         solicitud.respondido_por = request.user
         solicitud.respondido_en = timezone.now()
-        solicitud.save(update_fields=("estado", "respuesta", "respondido_por", "respondido_en", "updated_at"))
+        with transaction.atomic():
+            solicitud.save(update_fields=("estado", "respuesta", "respondido_por", "respondido_en", "updated_at"))
+            encolar_aviso(solicitud, Tipo.SOLICITUD)
         messages.success(request, "Respuesta guardada.")
         return redirect("bandeja_comunidad")
     return render(request, "comunidad/responder.html", {"solicitud": solicitud, "form": form})
@@ -161,7 +166,10 @@ def _crear_catalogo(request, form_class, titulo, volver="bandeja_comunidad"):
         obj = form.save(commit=False)
         if hasattr(obj, "publicado_por_id"):
             obj.publicado_por = request.user
-        obj.save()
+        with transaction.atomic():
+            obj.save()
+            if isinstance(obj, Comunicado):
+                encolar_aviso(obj, Tipo.COMUNICADO)
         messages.success(request, f"{titulo} guardado correctamente.")
         return redirect(volver)
     return render(request, "comunidad/catalogo_form.html", {"form": form, "titulo": titulo})

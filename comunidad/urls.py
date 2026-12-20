@@ -2,14 +2,21 @@ from django.urls import path
 
 from . import views
 from . import push_views
+from . import android
 
 
 urlpatterns = [
     path('service-worker.js', push_views.servicio_worker, name='service_worker'),
     path('push/config/', push_views.configuracion),
+    path('push/android/preparar/', android.preparar),
+    path('push/android/vincular/', android.vincular),
+    path('push/android/renovar/', android.renovar),
+    path('push/android/probar/', android.probar),
+    path('push/android/datos/<str:tipo>/<int:pk>/', android.datos),
     path('push/suscribir/', push_views.suscribir),
     path('push/desactivar/', push_views.desactivar),
     path('push/probar/', push_views.probar),
+    path('push/ingresos/<int:pk>/', push_views.datos_ingreso, name='aviso_ingreso_visita'),
     path('guardia/sos/', push_views.lista, name='sos_guardia'),
     path('guardia/sos/<int:pk>/', push_views.detalle, name='sos_guardia_detalle'),
     path('guardia/sos/<int:pk>/datos/', push_views.datos_alerta),

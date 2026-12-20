@@ -46,6 +46,7 @@
       summary.append(title, list);
       form.prepend(summary);
       summary.focus();
+      window.cargaSolicitud?.notificar(title.textContent, [...list.children].map(li => li.textContent).join("\n"));
     });
     form.addEventListener('input', event => {
       if (event.target.validity?.valid) {
@@ -63,6 +64,8 @@
     }).sort((a, b) => new URL(b.href).pathname.length - new URL(a.href).pathname.length);
     const link = matches[0];
     if (link) {
+      const group = link.closest('details.sidebar-group');
+      if (group) group.open = true;
       link.classList.add('active');
       link.setAttribute('aria-current', new URL(link.href).pathname === current ? 'page' : 'location');
     }

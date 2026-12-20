@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Confirmar ingreso de visita{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width:42rem">
+  <a href="{% url 'escanear_visita' %}" class="btn btn-outline-secondary mb-3">Escanear otra visita</a>
+  <h1 class="page-title">Confirmar ingreso de visita</h1>
+  <div class="card card-body">
+    {% include 'visitas/datos_ingreso.html' %}
+    {% if visita.vigente %}
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.operacion }}
+      {{ form.foto.label_tag }}{{ form.foto }}
+      <small class="form-text">{{ form.foto.help_text }}</small>{{ form.foto.errors }}
+      <button class="btn btn-primary btn-lg w-100 mt-3">Confirmar ingreso</button>
+    </form>
+    {% else %}<p class="alert alert-warning mb-0" role="alert">Esta invitación no está vigente o ya agotó sus usos.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -2,7 +2,7 @@ from django.contrib import admin
 from core.admin_utils import BaseAdmin
 
 from .models import AlertaSOS, Clasificado, Comunicado, DirectorioEntrada, DocumentoComunidad, SolicitudMensaje
-from .models import SuscripcionPush, EntregaSOS
+from .models import SuscripcionPush, EntregaSOS, EntregaIngreso, EntregaAviso, EnlaceAndroid
 
 
 class PushReadOnlyAdmin(admin.ModelAdmin):
@@ -16,15 +16,40 @@ class PushReadOnlyAdmin(admin.ModelAdmin):
 
 @admin.register(SuscripcionPush)
 class SuscripcionPushAdmin(PushReadOnlyAdmin):
-    list_display = ('id', 'usuario', 'activa', 'actualizada')
+    list_display = ('id', 'usuario', 'canal', 'activa', 'actualizada')
     search_fields = ('usuario__username',)
     exclude = ('datos', 'session_key', 'endpoint_hash')
+
+    def canal(self, obj):
+        return "Android" if obj.android else "Web"
+
+
+@admin.register(EnlaceAndroid)
+class EnlaceAndroidAdmin(PushReadOnlyAdmin):
+    list_display = ("id", "usuario", "vence")
+    fields = ("usuario", "vence")
+    search_fields = ("usuario__username",)
+
+
+@admin.register(EntregaAviso)
+class EntregaAvisoAdmin(PushReadOnlyAdmin):
+    list_display = ("id", "tipo", "colonia", "estado", "intentos", "creada", "codigo_error")
+    search_fields = ("colonia__nombre", "suscripcion__usuario__username")
+    list_filter = ("tipo", "estado")
+    exclude = ("vinculo",)
 
 
 @admin.register(EntregaSOS)
 class EntregaSOSAdmin(PushReadOnlyAdmin):
     list_display = ('id', 'alerta', 'estado', 'intentos', 'siguiente', 'codigo_error')
     search_fields = ('alerta__casa__codigo', 'suscripcion__usuario__username')
+    list_filter = ('estado',)
+
+
+@admin.register(EntregaIngreso)
+class EntregaIngresoAdmin(PushReadOnlyAdmin):
+    list_display = ('id', 'ingreso_id', 'estado', 'intentos', 'siguiente', 'codigo_error')
+    search_fields = ('ingreso__visita__nombre_visitante', 'suscripcion__usuario__username')
     list_filter = ('estado',)
 
 

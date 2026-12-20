@@ -8,31 +8,37 @@ from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from django.views.decorators.http import require_POST, require_GET
 from django.views.decorators.cache import never_cache
-from django.db import transaction
+from .sos import cambiar_estado
 from django.utils import timezone
+from django.urls import reverse
 from accounts.permissions import roles_requeridos, colonias_permitidas
 from .models import AlertaSOS, SuscripcionPush
 
 
 def servicio_worker(request):
-    response = HttpResponse((Path(__file__).parent / 'service-worker.js').read_text(encoding='utf-8'), content_type='application/javascript')
+    worker = (Path(__file__).parent / 'service-worker.js').read_text(encoding='utf-8')
+    pagina = (settings.BASE_DIR / 'templates' / 'recuperacion.html').read_text(encoding='utf-8')
+    response = HttpResponse(worker.replace('/*PANTALLA_RECUPERACION*/ ""', json.dumps(pagina)), content_type='application/javascript')
     response['Cache-Control'] = 'no-cache'
     response['Service-Worker-Allowed'] = '/'
     return response
 
 
-@roles_requeridos('GUARDIA')
+@roles_requeridos('GUARDIA', 'RESIDENTE')
 @never_cache
 @require_GET
 def configuracion(request):
+    if request.GET.get("android") == "1":
+        from .android import suscripciones
+        return JsonResponse({"configured": bool(settings.FCM_CREDENTIALS), "activo": suscripciones(request).exists()})
     return JsonResponse({'publicKey': settings.WEBPUSH_PUBLIC_KEY, 'configured': bool(settings.WEBPUSH_PUBLIC_KEY and settings.WEBPUSH_PRIVATE_KEY and settings.WEBPUSH_SUBJECT)})
 
 
-@roles_requeridos('GUARDIA')
+@roles_requeridos('GUARDIA', 'RESIDENTE')
 @require_POST
 def suscribir(request):
-    if request.user.rol != 'GUARDIA':
-        return JsonResponse({'error': 'Se requiere una cuenta de guardia.'}, status=403)
+    if request.user.rol not in ('GUARDIA', 'RESIDENTE'):
+        return JsonResponse({'error': 'Esta cuenta no recibe avisos en el dispositivo.'}, status=403)
     try:
         if len(request.body) > 5000: raise ValueError()
         data = json.loads(request.body)
@@ -50,15 +56,38 @@ def suscribir(request):
         payload = {'endpoint': endpoint, 'keys': keys}
     except (ValueError, TypeError, KeyError, AttributeError):
         return JsonResponse({'error': 'Suscripción inválida.'}, status=400)
-    SuscripcionPush.objects.update_or_create(endpoint_hash=hashlib.sha256(endpoint.encode()).hexdigest(), defaults={'usuario':request.user, 'session_key':request.session.session_key, 'datos':payload, 'activa':True})
+    from .android import suscripciones
+    if suscripciones(request).exists():
+        return JsonResponse({'error': 'Este dispositivo ya usa notificaciones de Android.'}, status=409)
+    SuscripcionPush.objects.update_or_create(endpoint_hash=hashlib.sha256(endpoint.encode()).hexdigest(), defaults={'usuario':request.user, 'session_key':request.session.session_key, 'datos':payload, 'activa':True, 'avisos_residente':False})
     return JsonResponse({'ok': True})
 
 
-@roles_requeridos('GUARDIA')
+@roles_requeridos('GUARDIA', 'RESIDENTE')
 @require_POST
 def desactivar(request):
+    from .models import EnlaceAndroid
+    EnlaceAndroid.objects.filter(session_key=request.session.session_key).delete()
     SuscripcionPush.objects.filter(usuario=request.user, session_key=request.session.session_key).update(activa=False)
     return JsonResponse({'ok':True})
+
+
+@roles_requeridos('RESIDENTE')
+@never_cache
+@require_GET
+def datos_ingreso(request, pk):
+    from visitas.models import RegistroAcceso
+    ingreso = get_object_or_404(
+        RegistroAcceso.objects.select_related("visita"), pk=pk,
+        visita__creado_por=request.user, datos_ingreso__usuario_residente_id=request.user.pk,
+        visita__casa__responsable_actual__usuario=request.user, visita__casa__activa=True,
+        visita__casa__colonia__in=colonias_permitidas(request.user),
+    )
+    hora = timezone.localtime(ingreso.created_at).strftime("%H:%M")
+    return JsonResponse({
+        "body": f'{ingreso.datos_ingreso["visitante"]} ingresó a las {hora}.',
+        "url": reverse("visita_detalle", args=[ingreso.visita.casa_id, ingreso.visita_id]) + "#ingresos",
+    })
 
 
 @roles_requeridos('GUARDIA')
@@ -128,12 +157,6 @@ def detalle(request, pk):
     alerta = get_object_or_404(alertas_usuario(request.user), pk=pk)
     if request.method == 'POST':
         action = request.POST.get('accion')
-        with transaction.atomic():
-            alerta = AlertaSOS.objects.select_for_update().get(pk=alerta.pk)
-            if action == 'atender' and alerta.estado == 'NUEVA':
-                alerta.estado='ATENDIENDO'; alerta.atendido_por=request.user; alerta.atendido_en=timezone.now()
-                alerta.save(update_fields=['estado','atendido_por','atendido_en','updated_at'])
-            elif action == 'cerrar' and alerta.estado == 'ATENDIENDO' and (alerta.atendido_por_id==request.user.pk or request.user.is_superuser):
-                alerta.estado='CERRADA';alerta.save(update_fields=['estado','updated_at'])
+        cambiar_estado(alertas_usuario(request.user), pk, request.user, action)
         return redirect('sos_guardia_detalle',pk=pk)
     return render(request,'comunidad/sos_guardia_detalle.html',{'alerta':alerta})

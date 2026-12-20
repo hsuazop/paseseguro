@@ -12,6 +12,12 @@
     p { color: #526171; }
     a { display: inline-block; padding: 12px 20px; border-radius: 12px; background: #0969b5; color: white; text-decoration: none; font-weight: 600; }
   </style>
-</head>
-<body><main role="alert"><strong>Residencial Segura</strong><h1>{{ titulo }}</h1><p>{{ mensaje }}</p><a href="{{ destino|default:'/' }}">{{ accion|default:'Volver al inicio' }}</a></main></body>
+{% include 'components/carga.html' %}</head>
+<body><main role="alert">
+  <strong>Residencial Segura</strong>
+  <h1>{{ titulo }}</h1>
+  <p>{{ mensaje }}</p>
+  {% if codigo_soporte %}<p>Código para soporte <strong>{{ codigo_soporte }}</strong></p>{% endif %}
+  <a href="{{ destino|default:'/' }}">{{ accion|default:'Volver al inicio' }}</a>
+</main></body>
 </html>

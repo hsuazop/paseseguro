@@ -43,7 +43,7 @@ def generar_recibo_pdf(pago):
     styles.add(ParagraphStyle(name="MutedCenter", parent=styles["Normal"], textColor=muted, alignment=TA_CENTER))
     styles.add(ParagraphStyle(name="Right", parent=styles["Normal"], alignment=TA_RIGHT))
     story = [
-        Paragraph(pago.casa.colonia.nombre, styles["Brand"]),
+        Paragraph(escape(pago.colonia.nombre), styles["Brand"]),
         Paragraph("Recibo de vigilancia", styles["MutedCenter"]),
         Spacer(1, 8 * mm),
     ]
@@ -59,8 +59,8 @@ def generar_recibo_pdf(pago):
     cabecera = Table([
         [Paragraph("<font color='#66788A' size='8'>RECIBO</font><br/><b>%s</b>" % pago.numero_recibo, styles["Normal"]),
          Paragraph("<font color='#66788A' size='8'>FECHA</font><br/><b>%s</b>" % pago.fecha_pago.strftime("%d/%m/%Y"), styles["Right"])],
-        [Paragraph("<font color='#66788A' size='8'>CASA</font><br/><b>%s</b>" % escape(pago.casa.codigo), styles["Normal"]),
-         Paragraph("<font color='#66788A' size='8'>RESPONSABLE</font><br/><b>%s</b>" % pago.responsable.nombre_completo, styles["Right"])],
+        [Paragraph("<font color='#66788A' size='8'>VIVIENDA</font><br/><b>%s</b>" % escape(pago.casa.codigo), styles["Normal"]),
+         Paragraph("<font color='#66788A' size='8'>RESPONSABLE</font><br/><b>%s</b>" % escape(pago.responsable.nombre_completo), styles["Right"])],
     ], colWidths=[83 * mm, 83 * mm], minRowHeights=[16 * mm, 16 * mm])
     cabecera.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), .5, colors.HexColor("#DFE6EE"))]))
     story.extend([cabecera, Spacer(1, 5 * mm)])
@@ -68,7 +68,7 @@ def generar_recibo_pdf(pago):
     for aplicacion in pago.aplicaciones.select_related("cuota_mensual"):
         filas.append([f"Vigilancia {aplicacion.cuota_mensual.periodo}", _moneda(aplicacion.monto_aplicado)])
     filas.append(["Total recibido", _moneda(pago.monto_total)])
-    tabla = Table(filas, colWidths=[120 * mm, 46 * mm])
+    tabla = Table(filas, repeatRows=1, colWidths=[120 * mm, 46 * mm])
     tabla.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EFF4F8")),
         ("TEXTCOLOR", (0, 0), (-1, 0), brand), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
@@ -79,7 +79,6 @@ def generar_recibo_pdf(pago):
     story.extend([tabla, Spacer(1, 7 * mm)])
     detalles = Table([
         ["Forma de pago", pago.get_metodo_pago_display(), "Referencia", pago.referencia or "No aplica"],
-        ["Recibido por", pago.usuario_que_registra.nombre_completo, "", ""],
     ], colWidths=[28 * mm, 55 * mm, 28 * mm, 55 * mm])
     detalles.setStyle(TableStyle([
         ("TEXTCOLOR", (0, 0), (0, -1), muted), ("TEXTCOLOR", (2, 0), (2, -1), muted),

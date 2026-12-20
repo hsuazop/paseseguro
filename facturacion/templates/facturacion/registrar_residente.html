@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load l10n %}
+{% load l10n static %}
 {% block title %}Registrar Residente | Residencial Segura{% endblock %}
 {% block content %}
 <div class="mb-4"><h1 class="page-title">{% if alta %}Residente registrado{% else %}Registrar Residente{% endif %}</h1>
@@ -15,18 +15,27 @@
       <p class="alert alert-warning">El residente quedó registrado, pero falló el envío a <strong>{{ alta.correo }}</strong>. Entréguele las credenciales que aparecen abajo.</p>
     {% endif %}
   {% endif %}
-  <div class="alert alert-info"><p>Entregue estos datos al residente. La contraseña se muestra una sola vez y deberá cambiarla al ingresar.</p>
+  <div class="alert alert-info"><p>Entregue estos datos al residente. La contraseña se muestra una sola vez. El residente puede cambiarla desde su perfil cuando quiera.</p>
     <div>Usuario: <strong>{% firstof alta.usuario alta.identidad %}</strong></div>
-    <div>Contraseña temporal: <strong>{{ alta.password }}</strong></div>
+    <div>Contraseña: <strong>{{ alta.password }}</strong></div>
   </div>
   <a class="btn btn-primary" href="{% url 'pago_efectivo' %}?casa={{ alta.casa_id|unlocalize }}">Registrar efectivo</a>
   <a class="btn btn-outline-primary" href="{% url 'registrar_residente' %}">Registrar otro residente</a>
 {% else %}
-  <form method="post">{% csrf_token %}
+  <form method="post" data-contacto-hn>{% csrf_token %}
     {{ form.non_field_errors }}
     <div class="row g-3 mb-4">
       {% for field in form %}
-      <div class="{% if field.name == 'codigo_casa' %}col-12{% else %}col-md-6{% endif %}">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<div class="form-text" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}</div>
+      <div class="{% if field.name == 'codigo_casa' %}col-12{% else %}col-md-6{% endif %}">
+        {{ field.label_tag }}
+        {% if field.name == 'telefono' %}
+          <div class="input-group"><span class="input-group-text" aria-hidden="true">+504</span>{{ field }}</div>
+        {% else %}
+          {{ field }}
+        {% endif %}
+        {{ field.errors }}
+        {% if field.help_text %}<div class="form-text" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
+      </div>
       {% endfor %}
     </div>
     {% include 'residentes/vehiculo_opcional.html' %}
@@ -35,4 +44,7 @@
   </form>
 {% endif %}
 </div></div>
+{% endblock %}
+{% block scripts %}
+{% if not alta %}<script src="{% static 'core/contacto-residente.js' %}" defer></script>{% endif %}
 {% endblock %}

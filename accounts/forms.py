@@ -10,12 +10,21 @@ from .models import User, UsuarioColonia
 
 
 class LoginForm(AuthenticationForm):
-    username = forms.CharField(label="Usuario o identidad")
+    username = forms.CharField(label="Usuario de ingreso")
     password = forms.CharField(label="Contraseña", strip=False, widget=forms.PasswordInput)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         aplicar_bootstrap(self)
+
+
+    def clean_username(self):
+        username = self.cleaned_data["username"]
+        if "@" in username and not User.objects.filter(username=username).exists():
+            canonico = username.lower()
+            if User.objects.filter(username=canonico).exists():
+                return canonico
+        return username
 
 
 class CambioPasswordForm(PasswordChangeForm):

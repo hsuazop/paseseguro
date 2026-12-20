@@ -1,5 +1,9 @@
 {% extends 'portal/base_portal.html' %}
+{% load l10n static %}
 {% block title %}Enviar comprobante{% endblock %}
+{% block estilos %}
+{% if not registro.adjunto %}<link rel="stylesheet" href="{% static 'core/conceptos-pago.css' %}?v=8">{% endif %}
+{% endblock %}
 {% block content %}
 <div class="resident-page-head"><a href="{{ url_inicio }}" aria-label="Inicio"><i class="bi bi-arrow-left"></i></a><div><h1>Enviar comprobante</h1><p>{{ registro.colonia.nombre }}</p></div></div>
 <section class="resident-card">
@@ -9,9 +13,25 @@
 {% else %}
   <p>Selecciona el mes que pagaste y adjunta la foto o el PDF del depósito.</p>
   <form method="post" enctype="multipart/form-data">{% csrf_token %}
-    {% for field in form %}<div class="mb-3">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}</div>{% endfor %}
+    <div id="selector-meses" data-mes-unico class="mb-2" hidden>
+      <p class="mb-2" aria-live="polite">Mes seleccionado <strong id="meses-elegidos"></strong></p>
+      <button type="button" class="btn btn-outline-primary" id="abrir-meses" aria-haspopup="dialog">Seleccionar meses</button>
+    </div>
+    <details id="meses-sin-dialogo" class="mb-3" open>
+      <summary>Ingresar mes y año</summary>
+      <div class="mt-2">{{ form.anio.label_tag }}{{ form.anio }}{{ form.anio.errors }}</div>
+      <div class="mt-2">{{ form.mes.label_tag }}{{ form.mes }}{{ form.mes.errors }}</div>
+      <datalist id="anios-comprobante">
+        {% for anio in form.anios_sugeridos %}<option value="{{ anio|unlocalize }}"></option>{% endfor %}
+      </datalist>
+    </details>
+    {% for field in form %}{% if field.name != 'anio' and field.name != 'mes' %}<div class="mb-3">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}</div>{% endif %}{% endfor %}
     <button class="btn btn-primary w-100">Enviar comprobante</button>
   </form>
 {% endif %}
 </section>
+{% if not registro.adjunto %}{% include 'facturacion/selector_dialogo.html' with mes_unico=True %}{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if not registro.adjunto %}<script src="{% static 'core/meses-registro.js' %}?v=4" defer></script>{% endif %}
 {% endblock %}

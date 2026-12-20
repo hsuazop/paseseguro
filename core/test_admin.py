@@ -10,7 +10,7 @@ from django.core.management.base import CommandError
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
-from accounts.models import User
+from accounts.models import RecuperacionClave, User
 from colonias.models import Casa, Colonia
 from residentes.models import Responsable
 from facturacion.models import AplicacionPago, ComprobanteCuota, ComprobantePago, CuotaMensual, Pago
@@ -39,8 +39,13 @@ class DjangoAdminTests(TestCase):
         self.request = RequestFactory().get('/admin/')
         self.request.user = self.user
 
-    def test_todos_los_modelos_estan_registrados_y_tienen_busqueda(self):
+    def test_recuperacion_de_clave_no_se_expone_en_admin(self):
+        self.assertNotIn(RecuperacionClave, admin.site._registry)
+
+    def test_modelos_de_gestion_estan_registrados_y_tienen_busqueda(self):
         for model in apps.get_models():
+            if model is RecuperacionClave:
+                continue
             with self.subTest(model=model._meta.label):
                 self.assertIn(model, admin.site._registry)
                 self.assertTrue(admin.site._registry[model].search_fields)

@@ -1,0 +1,1688 @@
+openapi: 3.0.3
+info:
+  title: Residencial Segura · API móvil
+  version: 1.0.0
+  description: Sesión de Django. Obtené el token en GET /api/v1/csrf/ y enviá X-CSRFToken
+    en cada escritura. Después de iniciar sesión usá el nuevo valor de csrftoken.
+    Todos los permisos se vuelven a comprobar en el servidor.
+paths:
+  /api/v1/android/sos/:
+    post:
+      operationId: android_sos_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Activar o renovar SOS y avisos de esta instalación Android
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      tags:
+      - SOS
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistroRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoAndroid'
+          description: ''
+    delete:
+      operationId: android_sos_destroy
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Desvincular notificaciones de esta sesión
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      tags:
+      - SOS
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/casas/{casa_id}/clasificados/:
+    get:
+      operationId: casas_clasificados_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar clasificados activos de mi residencial
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: pagina
+        schema:
+          type: integer
+        description: Desde 1. Hasta 30 publicaciones por página.
+      tags:
+      - Residencia
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Anuncio'
+          description: ''
+    post:
+      operationId: casas_clasificados_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Publicar un clasificado con foto opcional
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Residencia
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnuncioRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnuncioRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Anuncio'
+          description: ''
+  /api/v1/casas/{casa_id}/clasificados/{id}/imagen/:
+    get:
+      operationId: casas_clasificados_imagen_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar la foto de un clasificado activo
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Residencia
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/casas/{casa_id}/comprobantes/:
+    get:
+      operationId: casas_comprobantes_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar meses, métodos, bancos y los últimos 20 envíos propios de
+        la casa
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Comprobantes
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formulario'
+          description: ''
+    post:
+      operationId: casas_comprobantes_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Enviar una foto o un PDF para revisión sin acreditar el pago
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Comprobantes
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EnvioRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recibido'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+  /api/v1/casas/{casa_id}/comunicados/:
+    get:
+      operationId: casas_comunicados_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar los comunicados activos por fecha descendente
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: pagina
+        schema:
+          type: integer
+        description: Desde 1. Hasta 30 publicaciones por página.
+      tags:
+      - Residencia
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ComunicadoPublico'
+          description: ''
+  /api/v1/casas/{casa_id}/comunicados/{id}/{tipo}/:
+    get:
+      operationId: casas_comunicados_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Descargar una imagen o adjunto de un comunicado activo
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: tipo
+        schema:
+          type: string
+          enum:
+          - adjunto
+          - imagen
+        required: true
+      tags:
+      - Residencia
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/casas/{casa_id}/cuenta/:
+    get:
+      operationId: casas_cuenta_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar saldo en HNL y las últimas 24 cuotas del responsable en esta
+        residencial
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Residencia
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoCuenta'
+          description: ''
+  /api/v1/casas/{casa_id}/perfil/:
+    get:
+      operationId: casas_perfil_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar mi perfil y los bancos disponibles
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Residente
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatosPerfil'
+          description: ''
+    post:
+      operationId: casas_perfil_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Guardar mi perfil y devolver los datos de sesión actualizados
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Residente
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditarPerfilRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Perfil'
+          description: ''
+  /api/v1/casas/{casa_id}/sos/:
+    get:
+      operationId: casas_sos_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar mis últimos 20 SOS de esta casa
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - SOS
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Alerta'
+          description: ''
+    post:
+      operationId: casas_sos_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Registrar SOS y encolar avisos a guardias de la misma residencial
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - SOS
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MensajeRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertaRegistrada'
+          description: ''
+  /api/v1/casas/{casa_id}/vehiculos/:
+    get:
+      operationId: casas_vehiculos_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar mis vehículos activos de la vivienda seleccionada
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Residente
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DatosVehiculo'
+          description: ''
+    post:
+      operationId: casas_vehiculos_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Agregar un vehículo a mi vivienda
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Residente
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatosVehiculoRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatosVehiculo'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+  /api/v1/casas/{casa_id}/visitas/:
+    get:
+      operationId: casas_visitas_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar mis últimos 50 pases de la casa
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Visitas
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pase'
+          description: ''
+    post:
+      operationId: casas_visitas_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Crear un pase válido durante el día elegido
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Visitas
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NuevoPaseRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pase'
+          description: ''
+  /api/v1/casas/{casa_id}/visitas/{id}/:
+    delete:
+      operationId: casas_visitas_destroy
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Desactivar un pase propio
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Visitas
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/csrf/:
+    get:
+      operationId: csrf_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Obtener cookie y token CSRF
+      tags:
+      - Sesión
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenCSRF'
+          description: ''
+  /api/v1/guardia/sos/:
+    get:
+      operationId: guardia_sos_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar hasta 100 alertas abiertas en mi residencial
+      tags:
+      - Guardia
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Alerta'
+          description: ''
+  /api/v1/guardia/sos/{id}/:
+    post:
+      operationId: guardia_sos_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Atender un SOS o cerrar uno tomado por mí
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Guardia
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccionRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerta'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+  /api/v1/guardia/visitas/{id}/ingresos/:
+    post:
+      operationId: guardia_visitas_ingresos_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Registrar con foto y encolar el aviso al residente
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Guardia
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FotoEntradaRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Entrada'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+  /api/v1/guardia/visitas/verificar/:
+    post:
+      operationId: guardia_visitas_verificar_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Verificar un QR o código sin registrar una entrada
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      tags:
+      - Guardia
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodigoRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaseCaseta'
+          description: ''
+  /api/v1/sesion/:
+    get:
+      operationId: sesion_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Consultar perfil y viviendas vigentes
+      tags:
+      - Sesión
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Perfil'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+    delete:
+      operationId: sesion_destroy
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Cerrar esta sesión
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      tags:
+      - Sesión
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/sesion/iniciar/:
+    post:
+      operationId: sesion_iniciar_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Iniciar sesión y rotar el token CSRF
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      tags:
+      - Sesión
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CredencialesRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Perfil'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+  /api/v1/sos/activas/:
+    get:
+      operationId: sos_activas_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Seguimiento en primer plano según el rol y la residencial activa
+      tags:
+      - SOS
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Alerta'
+          description: ''
+components:
+  schemas:
+    AccionEnum:
+      enum:
+      - atender
+      - cerrar
+      type: string
+      description: |-
+        * `atender` - atender
+        * `cerrar` - cerrar
+    AccionRequest:
+      type: object
+      properties:
+        accion:
+          $ref: '#/components/schemas/AccionEnum'
+      required:
+      - accion
+    Alerta:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        casa:
+          type: string
+        casa_id:
+          type: integer
+          readOnly: true
+        residente:
+          type: string
+        mensaje:
+          type: string
+        estado:
+          $ref: '#/components/schemas/EstadoSOS'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        asignada_a_mi:
+          type: boolean
+          readOnly: true
+      required:
+      - asignada_a_mi
+      - casa
+      - casa_id
+      - created_at
+      - id
+      - mensaje
+      - residente
+    AlertaRegistrada:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        casa:
+          type: string
+        casa_id:
+          type: integer
+          readOnly: true
+        residente:
+          type: string
+        mensaje:
+          type: string
+        estado:
+          $ref: '#/components/schemas/EstadoSOS'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        asignada_a_mi:
+          type: boolean
+          readOnly: true
+        aviso_encolado:
+          type: boolean
+          readOnly: true
+          description: Hay una entrega para caseta. No acredita recepción ni atención.
+      required:
+      - asignada_a_mi
+      - aviso_encolado
+      - casa
+      - casa_id
+      - created_at
+      - id
+      - mensaje
+      - residente
+    Anuncio:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        titulo:
+          type: string
+          maxLength: 160
+        descripcion:
+          type: string
+        precio:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+        telefono:
+          type: string
+          maxLength: 30
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        tiene_imagen:
+          type: boolean
+          readOnly: true
+      required:
+      - created_at
+      - descripcion
+      - id
+      - tiene_imagen
+      - titulo
+    AnuncioRequest:
+      type: object
+      properties:
+        titulo:
+          type: string
+          minLength: 1
+          maxLength: 160
+        descripcion:
+          type: string
+          minLength: 1
+        precio:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+        telefono:
+          type: string
+          maxLength: 30
+        imagen:
+          type: string
+          format: binary
+          writeOnly: true
+      required:
+      - descripcion
+      - titulo
+    Banco:
+      type: object
+      properties:
+        valor:
+          type: string
+        nombre:
+          type: string
+      required:
+      - nombre
+      - valor
+    BancoEnum:
+      enum:
+      - BAC
+      - FICOHSA
+      type: string
+      description: |-
+        * `BAC` - BAC
+        * `FICOHSA` - Ficohsa
+    BlankEnum:
+      enum:
+      - ''
+    CodigoRequest:
+      type: object
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          description: Enlace del QR o clave de ocho caracteres.
+          maxLength: 600
+      required:
+      - codigo
+    ComunicadoPublico:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        titulo:
+          type: string
+          maxLength: 180
+        contenido:
+          type: string
+        publicado_en:
+          type: string
+          format: date-time
+        tiene_imagen:
+          type: boolean
+          readOnly: true
+        adjunto:
+          type: string
+          readOnly: true
+      required:
+      - adjunto
+      - contenido
+      - id
+      - tiene_imagen
+      - titulo
+    CredencialesRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 150
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 4096
+      required:
+      - password
+      - username
+    Cuota:
+      type: object
+      properties:
+        anio:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          title: Año
+        mes:
+          allOf:
+          - $ref: '#/components/schemas/MesEnum'
+          minimum: 0
+          maximum: 9223372036854775807
+        monto_original:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        monto_pagado:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        saldo:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        estado:
+          $ref: '#/components/schemas/CuotaEstadoEnum'
+      required:
+      - anio
+      - mes
+      - monto_original
+      - saldo
+    CuotaEstadoEnum:
+      enum:
+      - PENDIENTE
+      - PARCIAL
+      - PAGADA
+      - ANULADA
+      type: string
+      description: |-
+        * `PENDIENTE` - Pendiente
+        * `PARCIAL` - Parcial
+        * `PAGADA` - Pagada
+        * `ANULADA` - Anulada
+    DatosPerfil:
+      type: object
+      properties:
+        nombre:
+          type: string
+          maxLength: 150
+        apellido:
+          type: string
+          maxLength: 150
+        correo:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        telefono:
+          type: string
+          maxLength: 30
+        banco:
+          type: string
+        numero_cuenta:
+          type: string
+          maxLength: 80
+        usuario:
+          type: string
+        correo_requerido:
+          type: boolean
+        bancos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Banco'
+      required:
+      - bancos
+      - correo_requerido
+      - nombre
+      - usuario
+    DatosVehiculo:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        placa:
+          type: string
+          maxLength: 20
+        tipo:
+          $ref: '#/components/schemas/TipoVehiculo'
+        tipo_nombre:
+          type: string
+          readOnly: true
+        marca:
+          type: string
+          maxLength: 80
+        modelo:
+          type: string
+          maxLength: 80
+        color:
+          type: string
+          maxLength: 50
+        descripcion:
+          type: string
+          maxLength: 160
+      required:
+      - id
+      - placa
+      - tipo
+      - tipo_nombre
+    DatosVehiculoRequest:
+      type: object
+      properties:
+        placa:
+          type: string
+          minLength: 1
+          maxLength: 20
+        tipo:
+          $ref: '#/components/schemas/TipoVehiculo'
+        marca:
+          type: string
+          maxLength: 80
+        modelo:
+          type: string
+          maxLength: 80
+        color:
+          type: string
+          maxLength: 50
+        descripcion:
+          type: string
+          maxLength: 160
+      required:
+      - placa
+      - tipo
+    EditarPerfilRequest:
+      type: object
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 150
+        apellido:
+          type: string
+          maxLength: 150
+        correo:
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        telefono:
+          type: string
+          maxLength: 30
+        banco:
+          type: string
+        numero_cuenta:
+          type: string
+          maxLength: 80
+        password_actual:
+          type: string
+          writeOnly: true
+          minLength: 1
+        password_nueva:
+          type: string
+          writeOnly: true
+          minLength: 1
+        confirmar_password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - nombre
+    Entrada:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        operacion:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - id
+      - operacion
+    EnvioRequest:
+      type: object
+      properties:
+        periodos:
+          type: string
+          minLength: 1
+          description: Meses consecutivos en formato AAAA-MM separados por coma.
+          maxLength: 2048
+        monto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          description: Importe en lempiras.
+        metodo_pago:
+          $ref: '#/components/schemas/MetodoPagoEnum'
+        archivo:
+          type: string
+          format: binary
+          description: Una imagen de hasta 128 MB o un PDF de hasta 8 MB.
+        banco:
+          oneOf:
+          - $ref: '#/components/schemas/BancoEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        numero_cuenta:
+          type: string
+          maxLength: 80
+        comentario:
+          type: string
+      required:
+      - archivo
+      - metodo_pago
+      - monto
+      - periodos
+    ErrorDetalle:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    EstadoAndroid:
+      type: object
+      properties:
+        activo:
+          type: boolean
+      required:
+      - activo
+    EstadoCuenta:
+      type: object
+      properties:
+        saldo_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+        cuotas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cuota'
+      required:
+      - cuotas
+      - saldo_total
+    EstadoSOS:
+      enum:
+      - NUEVA
+      - ATENDIENDO
+      - CERRADA
+      type: string
+      description: |-
+        * `NUEVA` - Nueva
+        * `ATENDIENDO` - Atendiendo
+        * `CERRADA` - Cerrada
+    Formulario:
+      type: object
+      properties:
+        casa:
+          type: string
+        meses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Mes'
+        metodos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Opcion'
+        bancos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Opcion'
+        enviados:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recibido'
+      required:
+      - bancos
+      - casa
+      - enviados
+      - meses
+      - metodos
+    FotoEntradaRequest:
+      type: object
+      properties:
+        operacion:
+          type: string
+          format: uuid
+          description: Conservar este UUID al reintentar el mismo ingreso.
+        foto:
+          type: string
+          format: binary
+          description: JPG, PNG o WebP, máximo 8 MB.
+      required:
+      - foto
+      - operacion
+    MensajeRequest:
+      type: object
+      properties:
+        mensaje:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+      - mensaje
+    Mes:
+      type: object
+      properties:
+        periodo:
+          type: string
+        saldo_centavos:
+          type: integer
+      required:
+      - periodo
+      - saldo_centavos
+    MesEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      - 7
+      - 8
+      - 9
+      - 10
+      - 11
+      - 12
+      type: integer
+      description: |-
+        * `1` - Enero
+        * `2` - Febrero
+        * `3` - Marzo
+        * `4` - Abril
+        * `5` - Mayo
+        * `6` - Junio
+        * `7` - Julio
+        * `8` - Agosto
+        * `9` - Septiembre
+        * `10` - Octubre
+        * `11` - Noviembre
+        * `12` - Diciembre
+    MetodoPagoEnum:
+      enum:
+      - EFECTIVO
+      - TRANSFERENCIA
+      - DEPOSITO
+      - OTRO
+      type: string
+      description: |-
+        * `EFECTIVO` - Efectivo
+        * `TRANSFERENCIA` - Transferencia
+        * `DEPOSITO` - Deposito
+        * `OTRO` - Otro
+    NuevoPaseRequest:
+      type: object
+      properties:
+        nombre_visitante:
+          type: string
+          minLength: 1
+          maxLength: 180
+        fecha_inicio:
+          type: string
+          format: date
+          description: Día de ingreso en Honduras.
+        tipo:
+          allOf:
+          - $ref: '#/components/schemas/TipoVisita'
+          default: VISITA
+        max_usos:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 1
+      required:
+      - fecha_inicio
+      - nombre_visitante
+    Opcion:
+      type: object
+      properties:
+        codigo:
+          type: string
+        nombre:
+          type: string
+      required:
+      - codigo
+      - nombre
+    Pase:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        nombre_visitante:
+          type: string
+          maxLength: 180
+        fecha_inicio:
+          type: string
+          format: date-time
+        fecha_fin:
+          type: string
+          format: date-time
+          nullable: true
+        tipo:
+          $ref: '#/components/schemas/TipoVisita'
+        activa:
+          type: boolean
+        vigente:
+          type: boolean
+          readOnly: true
+        max_usos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+        usos_actuales:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        qr:
+          type: string
+          readOnly: true
+        clave_acceso:
+          type: string
+          readOnly: true
+      required:
+      - clave_acceso
+      - fecha_inicio
+      - id
+      - nombre_visitante
+      - qr
+      - vigente
+    PaseCaseta:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        casa:
+          type: string
+        tipo:
+          $ref: '#/components/schemas/TipoVisita'
+        nombre_visitante:
+          type: string
+          maxLength: 180
+        vigente:
+          type: boolean
+          readOnly: true
+        max_usos:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+        usos_actuales:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+      required:
+      - casa
+      - id
+      - nombre_visitante
+      - vigente
+    Perfil:
+      type: object
+      properties:
+        nombre:
+          type: string
+        rol:
+          $ref: '#/components/schemas/RolEnum'
+        residencial:
+          $ref: '#/components/schemas/Residencial'
+        casas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Vivienda'
+        hoy:
+          type: string
+          format: date
+          description: Fecha del servidor en Honduras.
+      required:
+      - casas
+      - hoy
+      - nombre
+      - residencial
+      - rol
+    Recibido:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        estado:
+          $ref: '#/components/schemas/RecibidoEstadoEnum'
+        monto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        periodos_solicitados:
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - monto
+      - periodos_solicitados
+    RecibidoEstadoEnum:
+      enum:
+      - PENDIENTE
+      - APROBADO
+      - RECHAZADO
+      type: string
+      description: |-
+        * `PENDIENTE` - Pendiente de revisión
+        * `APROBADO` - Aprobado
+        * `RECHAZADO` - Rechazado
+    RegistroRequest:
+      type: object
+      properties:
+        avisos_residente:
+          type: boolean
+          default: false
+          description: Incluir ingresos y avisos del residente en Android.
+        instalacion:
+          type: string
+          writeOnly: true
+          minLength: 1
+          pattern: ^[A-Za-z0-9_-]{43}$
+        token:
+          type: string
+          writeOnly: true
+          minLength: 1
+          pattern: ^[A-Za-z0-9_.:-]{32,4096}$
+      required:
+      - instalacion
+      - token
+    Residencial:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        nombre:
+          type: string
+          maxLength: 160
+      required:
+      - id
+      - nombre
+    RolEnum:
+      enum:
+      - RESIDENTE
+      - GUARDIA
+      type: string
+      description: |-
+        * `RESIDENTE` - RESIDENTE
+        * `GUARDIA` - GUARDIA
+    TipoVehiculo:
+      enum:
+      - AUTOMOVIL
+      - MOTOCICLETA
+      - PICKUP
+      - OTRO
+      type: string
+      description: |-
+        * `AUTOMOVIL` - Automóvil
+        * `MOTOCICLETA` - Motocicleta
+        * `PICKUP` - Pickup
+        * `OTRO` - Otro
+    TipoVisita:
+      enum:
+      - VISITA
+      - SERVICIO
+      type: string
+      description: |-
+        * `VISITA` - Visita
+        * `SERVICIO` - Servicio o proveedor
+    TokenCSRF:
+      type: object
+      properties:
+        csrf:
+          type: string
+        demo_local:
+          type: boolean
+          description: Solo es verdadero con la configuración de pruebas móviles.
+      required:
+      - csrf
+      - demo_local
+    Vivienda:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        codigo:
+          type: string
+          maxLength: 255
+        bloque:
+          type: string
+          maxLength: 40
+        numero:
+          type: string
+          maxLength: 255
+      required:
+      - codigo
+      - id
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid

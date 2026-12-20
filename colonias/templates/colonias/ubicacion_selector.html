@@ -1,0 +1,12 @@
+<div class="mt-2" data-selector-ubicacion="{{ field.id_for_label }}">
+  <button type="button" class="btn btn-outline-primary btn-sm" data-mapa-abrir
+          aria-expanded="false" aria-controls="ubicacion-mapa-panel" hidden>Elegir en el mapa</button>
+  <div id="ubicacion-mapa-panel" data-mapa-panel class="mt-2" hidden>
+    <p id="ubicacion-mapa-ayuda" class="small mb-2">Tocá un punto para elegirlo. También podés mover el mapa con las flechas y usar el centro.</p>
+    <div class="border rounded" data-mapa-lienzo role="region" aria-label="Mapa para ubicar la residencial"
+         aria-describedby="ubicacion-mapa-ayuda" style="height: min(45vh, 360px); min-height: 240px; isolation: isolate;"></div>
+    <button type="button" class="btn btn-outline-secondary btn-sm mt-2" data-mapa-centro>Usar el centro del mapa</button>
+    <p data-mapa-error role="status" class="small text-danger mt-2 mb-0" hidden>El mapa no se pudo cargar. Podés pegar el enlace de Google Maps en el campo de arriba.</p>
+  </div>
+  <p data-mapa-estado role="status" class="small text-muted mt-2 mb-0" hidden></p>
+</div>

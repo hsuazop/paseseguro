@@ -4,13 +4,16 @@ from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.utils import timezone
 from openpyxl import load_workbook
 
 from facturacion.models import TarifaEspecialCasa
+from facturacion.services.cuotas import clasificar_vivienda
 from residentes.models import Responsable
 from residentes.services import asignar_responsable, crear_usuario_residente
 
-from .models import Casa, Colonia
+from .models import Casa, Colonia, importes_vivienda
+from .excel_residentes import COLUMNAS_DIRECCION, prefijo_viviendas_importadas
 
 
 ENCABEZADOS = (
@@ -20,11 +23,15 @@ ENCABEZADOS = (
 
 
 def analizar_importacion(archivo, colonias_permitidas):
+    prefijo = prefijo_viviendas_importadas(archivo)
     workbook = load_workbook(archivo, read_only=True, data_only=True)
     worksheet = workbook.active
     filas = worksheet.iter_rows(values_only=True)
     encabezados = tuple(str(v or "").strip().lower() for v in next(filas, ()))
-    if encabezados[:len(ENCABEZADOS)] != ENCABEZADOS:
+    requeridas = set(ENCABEZADOS) - {"codigo_casa", "numero", "bloque"}
+    conocidas = set(ENCABEZADOS) | {"calle", "avenida", "tipo_vivienda"}
+    if not requeridas.issubset(encabezados) or any(encabezados.count(c) > 1 for c in conocidas):
+        workbook.close()
         raise ValidationError("Los encabezados no coinciden con la plantilla esperada.")
 
     permitidas = {c.nombre.strip().lower(): c for c in colonias_permitidas}
@@ -35,23 +42,25 @@ def analizar_importacion(archivo, colonias_permitidas):
     for numero_fila, valores in enumerate(filas, start=2):
         if not any(v not in (None, "") for v in valores):
             continue
-        fila = dict(zip(ENCABEZADOS, valores[:len(ENCABEZADOS)]))
-        fila = {k: str(v).strip() if v is not None else "" for k, v in fila.items()}
+        fila = {k: str(v).strip() if v is not None else "" for k, v in zip(encabezados, valores) if k in conocidas}
+        for campo in COLUMNAS_DIRECCION:
+            fila.setdefault(campo, "")
+        if not fila.get("codigo_casa"):
+            fila["codigo_casa"] = f"{prefijo}-{numero_fila}"
         fila["fila"] = numero_fila
         colonia = permitidas.get(fila["colonia"].lower())
         errores_fila = []
         if not colonia:
             errores_fila.append("Colonia inexistente o no autorizada.")
-        if not fila["codigo_casa"]:
-            errores_fila.append("Falta el codigo de casa.")
-        if not fila["numero"]:
-            errores_fila.append("Falta el numero de casa.")
+        for campo in COLUMNAS_DIRECCION:
+            limite = Casa._meta.get_field(campo).max_length
+            if len(fila[campo]) > limite:
+                errores_fila.append(f"El campo {campo} admite hasta {limite} caracteres.")
         if not fila["nombre_responsable"]:
             errores_fila.append("Falta el nombre del responsable.")
-        if not fila["identidad"]:
-            errores_fila.append("Falta la identidad.")
         try:
-            validate_email(fila["correo"])
+            if fila["correo"]:
+                validate_email(fila["correo"])
         except ValidationError:
             errores_fila.append("Indique un correo electrónico válido para recibir los recibos.")
 
@@ -64,13 +73,19 @@ def analizar_importacion(archivo, colonias_permitidas):
 
         identidad = fila["identidad"]
         nombre_previo = identidades_archivo.get(identidad)
-        if nombre_previo and nombre_previo.lower() != fila["nombre_responsable"].lower():
+        if identidad and nombre_previo and nombre_previo.lower() != fila["nombre_responsable"].lower():
             errores_fila.append("La identidad aparece con nombres diferentes.")
         identidades_archivo[identidad] = fila["nombre_responsable"]
-        existente = Responsable.objects.filter(identidad=identidad).first()
+        existente = Responsable.objects.filter(identidad=identidad).first() if identidad else None
         if existente and existente.nombre_completo.strip().lower() != fila["nombre_responsable"].lower():
             errores_fila.append("La identidad ya existe con otro nombre.")
 
+        tipo = fila.get("tipo_vivienda", "").upper()
+        if tipo and colonia and tipo not in importes_vivienda(colonia, timezone.localdate()):
+            errores_fila.append("El tipo de vivienda no tiene tarifa habilitada en esta residencial.")
+        if tipo and fila["cuota_especial"]:
+            errores_fila.append("Para usar la cuota del tipo de vivienda, deje vacía la cuota especial.")
+        fila["tipo_vivienda"] = tipo
         if fila["cuota_especial"]:
             try:
                 cuota = Decimal(fila["cuota_especial"])
@@ -99,31 +114,29 @@ def guardar_importacion(datos, usuario):
             raise ValidationError("No se puede guardar una importacion con errores.")
         colonia = Colonia.objects.get(pk=fila["colonia_id"])
         correo = fila.get("correo", "").strip()
-        validate_email(correo)
-        responsable, _ = Responsable.objects.get_or_create(
-            identidad=fila["identidad"],
-            defaults={
-                "nombre_completo": fila["nombre_responsable"],
-                "telefono": fila["telefono"],
-                "correo": correo,
-            },
-        )
-        responsable.correo = correo
-        responsable.save(update_fields=("correo", "updated_at"))
-        if responsable.usuario_id:
-            responsable.usuario.email = correo
-            responsable.usuario.save(update_fields=("email",))
-        _, temporal = crear_usuario_residente(responsable)
+        if correo:
+            validate_email(correo)
+        identidad = fila.get("identidad") or None
+        campos = {"nombre_completo": fila["nombre_responsable"], "telefono": fila["telefono"], "correo": correo}
+        if identidad:
+            responsable, _ = Responsable.objects.get_or_create(identidad=identidad, defaults=campos)
+            if (responsable.nombre_completo.strip().casefold() != campos["nombre_completo"].strip().casefold()
+                    or correo and responsable.correo.strip().lower() != correo.lower()):
+                raise ValidationError("Los datos de la identidad no coinciden con el residente registrado.")
+        else:
+            responsable = Responsable.objects.create(**campos)
+        cuenta, temporal = crear_usuario_residente(responsable)
         if temporal:
-            passwords.append({"identidad": responsable.identidad, "password": temporal})
+            passwords.append({"usuario": cuenta, "colonia": colonia, "password": temporal})
         casa = Casa.objects.create(
             colonia=colonia,
             codigo=fila["codigo_casa"],
-            numero=fila["numero"],
-            bloque=fila["bloque"],
+            **{campo: fila.get(campo, "") for campo in COLUMNAS_DIRECCION},
             responsable_actual=None,
         )
         asignar_responsable(casa=casa, responsable=responsable, usuario=usuario, fecha_inicio=date.today())
+        if fila.get("tipo_vivienda"):
+            clasificar_vivienda(casa, fila["tipo_vivienda"], usuario)
         if fila.get("cuota_especial"):
             TarifaEspecialCasa.objects.create(
                 casa=casa,

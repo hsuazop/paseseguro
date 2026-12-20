@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}Visitas registradas · Tesorería{% endblock %}
+{% block content %}
+<h1 class="page-title">Visitas registradas</h1>
+<p class="page-subtitle">{{ colonia.nombre|default:"Sin residencial asignada" }}</p>
+<nav class="nav nav-pills mb-3" aria-label="Tipo de registro">
+  <a class="nav-link {% if not programadas %}active{% endif %}" {% if not programadas %}aria-current="page"{% endif %} href="{% url 'historial_accesos' %}">Entradas en portería</a>
+  <a class="nav-link {% if programadas %}active{% endif %}" {% if programadas %}aria-current="page"{% endif %} href="?tipo=programadas">Visitas programadas con ingreso</a>
+</nav>
+<form class="d-flex gap-2 mb-3" method="get">
+  {% if programadas %}<input type="hidden" name="tipo" value="programadas">{% endif %}
+  <input class="form-control" aria-label="Buscar visitas" name="q" value="{{ buscar }}" placeholder="{% if programadas %}Visitante, casa o residente{% else %}Placa, conductor, casa o residente{% endif %}">
+  <button class="btn btn-outline-primary">Buscar</button>
+</form>
+<div class="card"><div class="table-responsive"><table data-mobile-cards class="table mb-0">
+  <thead><tr><th>Entrada</th><th>Visitante</th><th>Casa</th><th>Guardia</th>{% if programadas %}<th>Ingreso</th>{% else %}<th>Salida</th><th>Fotos</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for item in page_obj %}
+    {% if programadas %}
+      <tr><td>{{ item.created_at|date:'d/m/Y H:i' }}</td>
+        <td>{{ item.datos_ingreso.visitante|default:item.visita.nombre_visitante }}<small class="d-block text-muted">{{ item.datos_ingreso.tipo|default:item.visita.get_tipo_display }}</small></td>
+        <td>{{ item.datos_ingreso.casa|default:item.visita.casa.codigo }}<small class="d-block text-muted">{% firstof item.datos_ingreso.residente item.visita.creado_por.responsable.nombre_completo item.visita.creado_por.nombre_completo %}</small></td>
+        <td>{{ item.registrado_por.nombre_completo }}</td><td><a href="{% url 'detalle_ingreso_visita' item.pk %}">{% if item.foto %}Ver datos y foto{% else %}Ver datos{% endif %}</a></td></tr>
+    {% else %}
+      <tr><td>{{ item.fecha_entrada|date:'d/m/Y H:i' }}</td>
+        <td>{{ item.conductor|default:"Sin nombre registrado" }}{% if item.placa or item.tipo_acceso %}<small class="d-block text-muted">{{ item.get_tipo_acceso_display }} {{ item.placa }}</small>{% endif %}</td>
+        <td>{{ item.casa_destino.codigo|default:"—" }}</td><td>{{ item.guardia_entrada.nombre_completo }}</td>
+        <td>{{ item.fecha_salida|date:'d/m/Y H:i'|default:"Dentro" }}</td>
+        <td>{% if item.total_fotos %}<a href="{% url 'fotos_entrada' item.pk %}">Ver fotos ({{ item.total_fotos }})</a>{% else %}—{% endif %}</td></tr>
+    {% endif %}
+  {% empty %}
+    <tr><td colspan="{% if programadas %}5{% else %}6{% endif %}" class="py-4 text-center text-muted">{% if buscar %}No se encontraron visitas para esta búsqueda.{% elif programadas %}Todavía no hay ingresos de visitas programadas.{% else %}Todavía no hay visitas registradas en portería.{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% include 'components/pagination.html' %}
+{% endblock %}

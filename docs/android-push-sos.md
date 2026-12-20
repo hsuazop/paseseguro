@@ -1,6 +1,27 @@
 # Android y alertas SOS
 
-## Funcionamiento
+## Flutter 2.0.0
+
+El registro de Android, la renovación, el seguimiento de alertas y los permisos se describen en la [guía de la API](api-movil.md#avisos-nativos-de-android-en-flutter). La app usa Firebase Cloud Messaging y cuatro canales de Android para caseta, confirmaciones de SOS, ingresos de visitas y novedades.
+
+## Android 1.3.0 y 1.3.1
+
+La navegación de Residencial Segura sigue en una Trusted Web Activity. Para los avisos el APK usa Firebase Cloud Messaging (FCM) y los canales de Android **Emergencias SOS** y **Avisos de la residencial**. Desde la versión 1.3.1 hay un tercer canal de prioridad alta, **Ingreso de visitas**. La delegación del navegador se desactiva al compilar.
+
+1. El guardia abre su panel o el residente abre Inicio o el detalle de una visita. Pulsa **Activar avisos de Android** y **Continuar en Android**. Confirma **Activar** y concede el permiso del sistema. Si ya lo denegó, revisa los permisos de la aplicación.
+2. Django genera un código de un solo uso que dura tres minutos. La actividad confirma el alta, obtiene el token FCM y registra la instalación por HTTPS. La sesión sigue en el navegador. El alta sustituye las suscripciones de esa sesión.
+3. El trabajador verifica la sesión y la residencial. FCM recibe identificadores de tipo y entrega. El servicio nativo consulta el contenido por HTTPS, con una credencial aleatoria de la instalación. Django vuelve a validar permisos y vigencia antes de mostrar detalles. El título del SOS identifica la casa y el texto indica la residencial. El detalle y el botón para atender requieren abrir la app. Android puede ocultar el contenido de las notificaciones privadas en pantalla bloqueada.
+4. Un guardia asignado puede recibir SOS. El residente recibe ingresos de visitas, pagos registrados o anulados, comprobantes rechazados, comunicados nuevos, respuestas a solicitudes y decisiones de reserva. Los eventos se generan a través de los flujos del portal.
+5. Para validar el teléfono, pulsa **Probar en 10 segundos** y bloquea la pantalla. La prueba se limita a esa sesión y dispositivo. Espera al menos 30 segundos entre pruebas. La entrega efectiva se comprueba en el dispositivo. Al salir de la cuenta o expirar la sesión hay que volver a vincularla.
+
+## Entregas por evento
+
+- El escaneo de un QR solo abre la confirmación. Guardar el ingreso con su foto encola un envío de prioridad alta al residente que generó el pase, siempre que siga a cargo de la vivienda. El texto usa el nombre registrado al ingresar y la hora de Honduras. Al tocarlo se abre la sección de ingresos de la visita.
+- Los guardias activos con acceso a la residencial reciben SOS nuevos. El detalle deja de estar disponible para la notificación si se retira el permiso o la alerta ya se está atendiendo.
+- El trabajador supervisado comprueba cada día 30 desde las 09:00 de Honduras si hay cuotas pendientes del mes. Vuelve a consultar cada 15 minutos hasta que termine el día. Febrero no tiene un envío programado. El sistema omite pagos, abonos, anulaciones y cualquier comprobante del período, incluidos los que están en revisión o rechazados. El rechazo tiene su propio aviso.
+- Cada cuota admite un recordatorio por instalación Android. La fecha fija del período y la restricción de unicidad evitan reenvíos durante el día. El trabajador revisa el saldo, el responsable actual y los comprobantes antes de enviar. El servicio consulta las mismas condiciones al mostrar el aviso. El enlace lleva al formulario de comprobantes. Las nuevas alertas SOS e ingresos pendientes tienen prioridad sobre el resto del lote.
+
+## Funcionamiento de Web Push en otros navegadores
 
 1. El guardia inicia sesión con su cuenta individual y asignación de residencial.
 2. Pulsa **Activar notificaciones SOS** y concede el permiso. Se registra una
@@ -33,7 +54,9 @@ si la alerta ya fue tomada, la sesión terminó o pasaron quince minutos.
 ## Configuración del servidor
 
 Instalar requirements, ejecutar `python manage.py migrate` y `collectstatic`.
-Crear una sola vez una clave privada fuera de Git:
+Para Android, configurar `FCM_CREDENTIALS` con la ruta absoluta al JSON privado de la cuenta dedicada. El proceso necesita acceso de lectura, salida HTTPS para OAuth y FCM HTTP v1, y el permiso `cloudmessaging.messages.create` en el proyecto de Firebase. Mantener la clave fuera de Git, las carpetas públicas y el APK. Reiniciar Django y el trabajador al rotar credenciales.
+
+Para Web Push, crear una sola vez una clave privada fuera de Git.
 
 ```sh
 python manage.py generar_claves_push --archivo /ruta/privada/push-private.pem
@@ -58,15 +81,13 @@ python manage.py procesar_push --loop
 Usar supervisor o un lanzador con bloqueo y recuperación automática. Si el proceso
 se detiene, las alertas siguen en la bandeja pero no se despachan hasta recuperarlo.
 `python manage.py procesar_push` procesa un lote y permite diagnóstico manual.
-El servidor necesita salida HTTPS a los proveedores Web Push. No se requiere
-configurar una cuenta Firebase: Chrome usa su proveedor para Web Push con VAPID.
+El envío en otros navegadores usa VAPID y requiere salida HTTPS a sus proveedores.
 
 ## Android y publicación
 
-El proyecto es una Trusted Web Activity de `com.paseseguro.app`, con delegación de
-notificaciones activada. `scripts/prepare-android-project.cjs 1.1.0 3` regenera el
-proyecto conservando la clave de firma existente. `scripts/build-android.cjs`
-genera APK y AAB firmados. El APK sirve para instalar y probar; el AAB para Play
+El proyecto mantiene `com.paseseguro.app`. Guardar el archivo de configuración de la aplicación Android de Firebase en `output/google-services.json`. El script `node scripts/prepare-android-project.cjs 1.3.1 7` regenera el
+proyecto conservando la clave de firma existente. `node scripts/build-android.cjs`
+aplica el código FCM y genera APK y AAB firmados. El APK sirve para instalar y probar y el AAB para Play
 Console. El API objetivo es 36 y el mínimo 24. Comprobar las políticas vigentes
 antes de enviar una nueva versión y aumentar siempre versionCode.
 
@@ -87,11 +108,7 @@ ha enviado esta app a Play Console por el solo hecho de compilar un AAB.
 
 ## Prueba de aceptación en dos teléfonos
 
-Antes de emitir un SOS, el guardia puede pulsar **Probar aviso y vibración**.
-Envía un push real exclusivamente al dispositivo y sesión que lo solicita, sin
-crear una emergencia ni avisar a los demás guardias. Requiere activar primero
-las notificaciones y permite una prueba cada 30 segundos. El mensaje de éxito
-indica aceptación del proveedor: comprobar visualmente la llegada al teléfono.
+Antes de emitir un SOS, usar **Probar en 10 segundos** en Android. En navegadores compatibles con Web Push el guardia tiene **Probar aviso y vibración**. Confirmar la recepción antes de una prueba de roles.
 Si falla la conexión al consultar una alerta recibida, se muestra un aviso
 general sin datos personales para abrir la bandeja cuando vuelva la conexión.
 
@@ -99,14 +116,13 @@ general sin datos personales para abrir la bandeja cuando vuelva la conexión.
   emitir un SOS de prueba para no activar una respuesta real por confusión.
 - Teléfono A: guardia asignado, sesión iniciada y push habilitado.
 - Teléfono B: residente de esa residencial. Enviar un mensaje que diga PRUEBA.
-- Con A bloqueado y la app en segundo plano, comprobar aviso, vibración, nombre y
-  casa; abrirlo y confirmar ubicación. Tomar y cerrar la alerta.
+- Con A bloqueado y la app en segundo plano, comprobar casa, residencial y vibración según la configuración de privacidad. Abrirlo y confirmar la ubicación en la app. Tomar y cerrar la alerta.
 - Repetir con A en primer plano y en tablet. Confirmar que otro guardia de otra
   residencial no recibe ni abre los datos.
 - Cerrar sesión en A y repetir: no debe recibir datos personales. Probar permiso
   denegado, falta de red, ahorro de batería, No molestar y cambio de contraseña.
 - Revisar la cola en admin. Hacer una prueba desde la pista interna de Google Play
-  para validar la delegación y el certificado de Play App Signing.
+  para validar FCM y el certificado de Play App Signing.
 
 ## Límites que deben conocer los guardias
 
@@ -115,10 +131,10 @@ Permiso denegado, No molestar, batería, falta de red, sesión expirada, navegad
 forzado a detenerse o el proceso de envío detenido pueden impedir o retrasar la
 notificación. No hay vibración permanente, alarma crítica garantizada ni envío
 automático a policía o ambulancias. Se necesita un canal alternativo operativo.
-El nombre y la casa pueden ser visibles en pantalla bloqueada; configurar esa
-visibilidad según el procedimiento de la residencial.
+En navegadores con Web Push el nombre y la casa pueden aparecer en la pantalla bloqueada. Revisar la visibilidad de acuerdo con el procedimiento de la residencial.
 
 Referencias:
+- https://firebase.google.com/docs/cloud-messaging/android/receive
 - https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerRegistration/showNotification
 - https://support.google.com/googleplay/android-developer/answer/11926878
 - https://github.com/GoogleChrome/android-browser-helper

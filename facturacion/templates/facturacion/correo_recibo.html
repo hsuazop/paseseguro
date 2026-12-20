@@ -1,0 +1,13 @@
+﻿{% load app_tags %}<!doctype html>
+<html lang="es"><body style="margin:0;padding:24px 12px;background:#edf2f6;color:#16314b;font:16px Arial,sans-serif">
+<table role="presentation" width="100%" style="max-width:590px;margin:auto;background:#fff;border:1px solid #d6e1e8;border-collapse:collapse"><tr><td style="padding:22px;background:#153b63;color:white">
+<strong>{{ pago.colonia.nombre }}</strong><h1 style="font-size:23px;margin:8px 0">Recibo de vigilancia</h1>{{ pago.numero_recibo }}
+</td></tr><tr><td style="padding:24px">
+<p>Recibimos su pago el {{ pago.fecha_pago|date:"d/m/Y" }}.</p>
+<p><strong>{{ pago.responsable.nombre_completo }}</strong><br>Vivienda {{ pago.casa.codigo }}<br>{{ pago.get_metodo_pago_display }}{% if pago.referencia %} · Referencia {{ pago.referencia }}{% endif %}</p>
+<table width="100%" style="border-collapse:collapse;font:inherit"><thead><tr style="background:#eef4f8"><th align="left" style="padding:8px">Período</th><th align="right" style="padding:8px">Importe aplicado</th></tr></thead><tbody>
+{% for a in aplicaciones %}<tr><td style="padding:8px;border-bottom:1px solid #d6e1e8">{{ a.cuota_mensual.periodo }}</td><td align="right" style="padding:8px;border-bottom:1px solid #d6e1e8">{{ a.monto_aplicado|moneda }}</td></tr>{% endfor %}
+</tbody><tfoot><tr><th align="left" style="padding:12px 8px">Total recibido</th><td align="right" style="padding:12px 8px"><strong>{{ pago.monto_total|moneda }}</strong></td></tr></tfoot></table>
+<p>Adjuntamos el recibo en PDF para sus archivos.</p><p>Tesorería · {{ pago.colonia.nombre }}</p>
+{% if sello_cid %}<img src="cid:{{ sello_cid }}" alt="Comité de Seguridad" width="144" height="144" style="display:block;width:144px;max-width:100%;height:auto;border:0;color:#153b63;font:15px Arial,sans-serif">{% endif %}
+</td></tr></table></body></html>

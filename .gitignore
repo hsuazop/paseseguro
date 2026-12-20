@@ -34,6 +34,10 @@ wheels/
 # Entornos y secretos
 .env
 .env.*
+production.env
+*.dump
+*.pem
+*.p12
 .venv/
 env/
 venv/
@@ -43,12 +47,16 @@ credenciales
 *.keystore
 *.jks
 signing-info.json
+google-services.json
+*firebase-adminsdk*.json
+fcm-*.json
 
 # Dependencias y artefactos locales generados
 /node_modules/
 /outputs/
 /output/
 /tmp/
+/excel/
 *.apk
 *.aab
 /consolidado_data.json

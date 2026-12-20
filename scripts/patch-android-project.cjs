@@ -3,7 +3,14 @@ const path = require('node:path');
 
 module.exports = function patchAndroidProject(project) {
   const manifestFile = path.join(project, 'app/src/main/AndroidManifest.xml');
+  require('./patch-fcm.cjs')(project);
   let manifest = fs.readFileSync(manifestFile, 'utf8');
+  fs.copyFileSync(path.join(__dirname, 'android/LauncherActivity.java'),
+    path.join(project, 'app/src/main/java/com/paseseguro/app/LauncherActivity.java'));
+  if (!manifest.includes('android.permission.INTERNET')) {
+    manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application');
+    fs.writeFileSync(manifestFile, manifest);
+  }
   if (!manifest.includes('android.permission.VIBRATE')) {
     manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.VIBRATE"/>\n    <application');
     fs.writeFileSync(manifestFile, manifest);

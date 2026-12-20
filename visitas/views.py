@@ -1,7 +1,9 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -9,6 +11,7 @@ from accounts.models import User
 from accounts.permissions import ROLES_ACCESO, colonias_permitidas, roles_requeridos
 from residentes.access import casa_del_residente
 
+from .enlaces import url_qr_visita
 from .forms import VisitaForm
 from .models import Visita
 from .tokens import crear_token_residente, leer_token_residente
@@ -48,8 +51,7 @@ def visita_detalle(request, casa_id, pk):
     _exigir_residente(request.user)
     casa = casa_del_residente(request.user, casa_id)
     visita = get_object_or_404(Visita, pk=pk, casa=casa, creado_por=request.user)
-    acceso_url = request.build_absolute_uri(reverse("visita_publica", kwargs={"token": visita.token_publico}))
-    return render(request, "visitas/detalle.html", {"casa": casa, "visita": visita, "acceso_url": acceso_url})
+    return render(request, "visitas/detalle.html", {"casa": casa, "visita": visita})
 
 
 @login_required
@@ -93,7 +95,12 @@ def verificar_qr_residente(request, token):
     return render(request, "visitas/verificacion.html", {"valido": valido, "casa": casa})
 
 
+@never_cache
 def visita_publica(request, token):
+    if request.user.is_authenticated and request.user.rol == User.Rol.GUARDIA:
+        from .ingresos import visitas_permitidas
+        visita = get_object_or_404(visitas_permitidas(request.user), token_publico=token)
+        return redirect("visita_registrar_acceso", pk=visita.pk)
     visita = get_object_or_404(Visita.objects.select_related("casa", "casa__colonia"), token_publico=token)
     return render(request, "visitas/publica.html", {"visita": visita})
 
@@ -105,23 +112,25 @@ def visitas_control(request):
     )[:200]
     return render(request, "visitas/control.html", {"visitas": visitas})
 
+@require_safe
+@never_cache
+def imagen_qr_visita(request, token):
+    from .tarjeta import generar_qr
 
-@roles_requeridos(*ROLES_ACCESO)
-def visita_registrar_acceso(request, pk):
-    visita = get_object_or_404(
-        Visita.objects.select_related("casa", "casa__colonia"),
-        pk=pk,
-        casa__colonia__in=colonias_permitidas(request.user),
-    )
-    if request.method == "POST":
-        if not visita.vigente:
-            messages.error(request, "Este acceso no está vigente o ya agotó sus usos.")
-        else:
-            from .models import RegistroAcceso
+    get_object_or_404(Visita.objects.only("pk"), token_publico=token)
+    url = url_qr_visita(request, token)
+    respuesta = HttpResponse(content_type="image/png")
+    generar_qr(url).save(respuesta, "PNG")
+    return respuesta
 
-            RegistroAcceso.objects.create(visita=visita, registrado_por=request.user, personas=1)
-            visita.usos_actuales += 1
-            visita.save(update_fields=("usos_actuales", "updated_at"))
-            messages.success(request, "Entrada registrada correctamente.")
-    return redirect("visitas_control")
 
+@require_safe
+@never_cache
+def tarjeta_visita(request, token):
+    from .tarjeta import generar_tarjeta
+
+    visita = get_object_or_404(Visita.objects.select_related("casa__colonia"), token_publico=token)
+    url = url_qr_visita(request, token)
+    respuesta = HttpResponse(content_type="image/png")
+    generar_tarjeta(visita, url).save(respuesta, "PNG")
+    return respuesta

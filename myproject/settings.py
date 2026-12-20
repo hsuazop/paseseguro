@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+from email.utils import formataddr, parseaddr
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -57,6 +58,10 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'rest_framework',
+    'drf_spectacular',
+    'drf_spectacular_sidecar',
+    'api',
     'core',
     'accounts',
     'colonias',
@@ -68,6 +73,40 @@ INSTALLED_APPS = [
     'reservas',
     'accesos',
 ]
+
+# La API móvil solo se abre al habilitarla expresamente en cada entorno.
+API_MOVIL_ACTIVA = os.environ.get("DJANGO_API_MOVIL", "0") == "1"
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_THROTTLE_RATES": {"acceso_movil": "15/min", "consulta_pase": "30/min"},
+    "NUM_PROXIES": 0,
+    "URL_FORMAT_OVERRIDE": None,
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Residencial Segura · API móvil",
+    "DESCRIPTION": (
+        "Sesión de Django. Obtené el token en GET /api/v1/csrf/ y enviá X-CSRFToken "
+        "en cada escritura. Después de iniciar sesión usá el nuevo valor de csrftoken. "
+        "Todos los permisos se vuelven a comprobar en el servidor."
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+    "ENUM_NAME_OVERRIDES": {
+        "EstadoSOS": "comunidad.models.AlertaSOS.Estado",
+        "TipoVehiculo": "accesos.models.Vehiculo.Tipo",
+        "TipoVisita": "visitas.models.Visita.Tipo",
+    },
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "SWAGGER_UI_SETTINGS": {"deepLinking": True, "persistAuthorization": False},
+}
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -189,6 +228,10 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 8 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 AUTH_USER_MODEL = 'accounts.User'
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    'accounts.restablecimiento.ClaveRecibidaBackend',
+]
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'login'
@@ -204,6 +247,7 @@ CSRF_FAILURE_VIEW = 'core.errors.csrf_failure'
 WEBPUSH_PUBLIC_KEY = os.environ.get('WEBPUSH_PUBLIC_KEY', '')
 WEBPUSH_PRIVATE_KEY = os.environ.get('WEBPUSH_PRIVATE_KEY', '')
 WEBPUSH_SUBJECT = os.environ.get('WEBPUSH_SUBJECT', '')
+FCM_CREDENTIALS = os.environ.get("FCM_CREDENTIALS", "")
 
 # Production SMTP credentials belong in production.env, never in source control.
 EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend')
@@ -219,5 +263,7 @@ EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', SMTP_LOCAL.get('clav
 EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true').lower() == 'true'
 EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'false').lower() == 'true'
 EMAIL_TIMEOUT = 10
-DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', SMTP_LOCAL.get('remitente', ''))
+_remitente_configurado = os.environ.get('DEFAULT_FROM_EMAIL', SMTP_LOCAL.get('remitente', ''))
+_direccion_remitente = parseaddr(_remitente_configurado)[1]
+DEFAULT_FROM_EMAIL = formataddr(('Residencial Segura', _direccion_remitente)) if _direccion_remitente else ''
 SERVER_EMAIL = os.environ.get('SERVER_EMAIL', DEFAULT_FROM_EMAIL or 'root@localhost')
