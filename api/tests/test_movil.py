@@ -1,24 +1,29 @@
+import json
 from datetime import timedelta
+from decimal import Decimal
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accesos.models import Vehiculo
-from accesos.test_uploads import foto_prueba
+from accesos.models import EntradaManual, FotoEntrada, RegistroVehicular, Vehiculo
+from accesos.test_uploads import aislar_fotos, foto_prueba
 from accounts.models import User, UsuarioColonia
 from colonias.models import Casa, Colonia
 from comunidad.models import Clasificado, Comunicado, EntregaAviso, EntregaIngreso, EntregaSOS, SuscripcionPush
 from core.models import AuditLog
 from facturacion.models import ComprobantePago, CuotaMensual, Pago
+from facturacion.services.comprobantes import revisar_comprobante
 from residentes.models import Responsable
 from visitas.models import RegistroAcceso, Visita
 
@@ -402,6 +407,158 @@ class MovilTests(TestCase):
         self.assertFalse(ComprobantePago.objects.exists())
         from pathlib import Path
         self.assertFalse(any(p.is_file() for p in Path(self.almacen.location).rglob("*")))
+
+    def enviar_abonos(self, meses, monto):
+        return self.vecino.post(self.envios + "calendario/", {
+            "abonos": json.dumps([{"periodo": periodo, "monto": importe} for periodo, importe in meses]),
+            "monto": monto, "metodo_pago": "TRANSFERENCIA", "archivo": foto_prueba(),
+        }, format="multipart")
+
+    def test_calendario_y_aprobacion_de_meses_no_consecutivos_con_abono(self):
+        self.preparar_envio()
+        ruta = self.envios + "calendario/"
+        hoy = timezone.localdate()
+        actual = hoy.strftime("%Y-%m")
+        futuro = f"{hoy.year + 1}-02"
+        otro = f"{hoy.year + 1}-06"
+        inicial = self.vecino.get(ruta).json()
+        self.assertEqual(inicial["actual"], actual)
+        self.assertEqual(len(inicial["meses"]), 36)
+        self.assertEqual(inicial["meses"][0]["periodo"], f"{hoy.year - 1}-01")
+        self.assertEqual(inicial["meses"][-1]["periodo"], f"{hoy.year + 1}-12")
+        self.assertEqual(CuotaMensual.objects.count(), 1)
+        self.assertEqual(self.caseta.get(ruta).status_code, 403)
+        self.assertEqual(self.vecino.get(f"/api/v1/casas/{self.otra_casa.pk}/comprobantes/calendario/").status_code, 404)
+        respuesta = self.enviar_abonos([(otro, "700"), (futuro, "300.35")], "1000.35")
+        self.assertEqual(respuesta.status_code, 201, respuesta.content)
+        pk = respuesta.json()["id"]
+        def meses():
+            return {m["periodo"]: m for m in self.vecino.get(ruta).json()["meses"]}
+        self.assertEqual(meses()[futuro]["estado"], "EN_REVISION")
+        self.assertEqual(self.enviar_abonos([(futuro, "3")], "3").status_code, 400)
+        tesorero = User.objects.create_user("tesorero", rol="TESORERO")
+        UsuarioColonia.objects.create(usuario=tesorero, colonia=self.colonia)
+        self.client.force_login(tesorero)
+        self.assertContains(self.client.get(reverse("comprobantes_gestion")), "L 300.35")
+        detalle = self.client.get(reverse("comprobante_revisar", args=[pk]))
+        self.assertContains(detalle, "L 300.35")
+        self.assertNotContains(detalle, 'name="mes"')
+        aceptar = {"estado": "APROBADO", "comentario_revision": ""}
+        revision = self.client.post(reverse("comprobante_revisar", args=[pk]), aceptar)
+        self.assertRedirects(revision, reverse("comprobantes_gestion"), fetch_redirect_response=False)
+        self.assertEqual(meses()[otro]["estado"], "PAGADA")
+        self.assertEqual(meses()[futuro]["estado"], "PARCIAL")
+        self.assertIsNone(meses()[futuro]["monto_centavos"])
+        self.assertEqual(CuotaMensual.objects.get(anio=hoy.year + 1, mes=2).saldo, Decimal("399.65"))
+        self.cuota.refresh_from_db()
+        self.assertEqual(self.cuota.saldo, 500)
+        self.assertEqual(Pago.objects.count(), 1)
+        cuenta = self.vecino.get(self.ruta + "cuenta/?vista=meses").json()
+        self.assertIsNone(cuenta["saldo_total"])
+        self.assertNotIn("399.65", str(cuenta))
+        with self.assertRaises(ValidationError):
+            revisar_comprobante(pk, aceptar, tesorero)
+        self.assertEqual(self.enviar_abonos([(otro, "1")], "1").status_code, 400)
+        exceso = self.enviar_abonos([(futuro, "400")], "400")
+        self.assertEqual(exceso.status_code, 400)
+        self.assertNotIn("399.65", str(exceso.content))
+        segundo = self.enviar_abonos([(futuro, "399.65")], "399.65").json()["id"]
+        with self.assertRaises(ValidationError):
+            revisar_comprobante(segundo, {**aceptar, "anio": hoy.year, "mes": hoy.month}, tesorero)
+        revisar_comprobante(segundo, aceptar, tesorero)
+        self.assertEqual(meses()[futuro]["estado"], "PAGADA")
+        self.assertEqual(Pago.objects.count(), 2)
+
+    def test_abonos_invalidos_no_crean_cargos_y_saldos_cambiados_no_se_reparten(self):
+        self.preparar_envio()
+        anio = timezone.localdate().year
+        mes = f"{anio - 1}-10"
+        siguiente = f"{anio + 1}-05"
+        for meses, monto in [
+            ([], "1"), ([(mes, "1"), (mes, "1")], "2"), ([(mes, "1")], "2"),
+            ([(mes, "1.234")], "1.23"), ([(mes, "0")], "0"), ([(mes, "701")], "701"),
+            ([(f"{anio - 2}-12", "1")], "1"), ([(f"{anio + 2}-01", "1")], "1"),
+        ]:
+            self.assertEqual(self.enviar_abonos(meses, monto).status_code, 400, meses)
+        self.assertEqual(CuotaMensual.objects.count(), 1)
+        self.assertFalse(ComprobantePago.objects.exists())
+        pk = self.enviar_abonos([(mes, "5"), (siguiente, "20")], "25").json()["id"]
+        CuotaMensual.objects.filter(anio=anio + 1, mes=5).update(saldo=10, estado="PARCIAL")
+        tesorero = User.objects.create_user("tesorero", rol="TESORERO")
+        with self.assertRaises(ValidationError):
+            revisar_comprobante(pk, {"estado": "APROBADO", "comentario_revision": ""}, tesorero)
+        self.assertFalse(Pago.objects.exists())
+        self.assertEqual(ComprobantePago.objects.get(pk=pk).estado, "PENDIENTE")
+        revisar_comprobante(pk, {"estado": "RECHAZADO", "comentario_revision": "Revisar"}, tesorero)
+        self.assertEqual(self.enviar_abonos([(mes, "2")], "2").status_code, 201)
+
+    def test_dos_versiones_no_pueden_duplicar_un_abono_en_revision(self):
+        self.preparar_envio()
+        periodo = self.datos["periodos"]
+        self.assertEqual(self.enviar_abonos([(periodo, "100")], "100").status_code, 201)
+        legado = self.vecino.post(self.envios, {**self.datos, "archivo": foto_prueba()}, format="multipart")
+        self.assertEqual(legado.status_code, 400)
+        self.assertEqual(ComprobantePago.objects.count(), 1)
+        self.assertFalse(Pago.objects.exists())
+
+    def test_reasignacion_conserva_comprobante_y_no_traslada_pago_a_otro_residente(self):
+        self.preparar_envio()
+        anio = timezone.localdate().year
+        pk = self.enviar_abonos([(f"{anio + 1}-01", "150")], "150").json()["id"]
+        item = ComprobantePago.objects.get(pk=pk)
+        original = item.cuotas.get()
+        titular = Responsable.objects.create(nombre_completo="Nuevo titular")
+        Casa.objects.filter(pk=self.casa.pk).update(responsable_actual=titular)
+        tesorero = User.objects.create_user("tesorero", rol="TESORERO")
+        with self.assertRaises(ValidationError):
+            revisar_comprobante(pk, {"estado": "APROBADO", "comentario_revision": ""}, tesorero)
+        item.refresh_from_db()
+        self.assertEqual(item.estado, "PENDIENTE")
+        self.assertEqual(item.cuotas.get(), original)
+        self.assertEqual(original.responsable, self.persona)
+        self.assertFalse(Pago.objects.exists())
+        self.assertTrue(item.archivo.storage.exists(item.archivo.name))
+
+    def test_visita_sin_qr_privada_con_fotos_y_reintento(self):
+        aislar_fotos(self)
+        ruta = "/api/v1/guardia/visitas/manual/"
+        self.assertEqual(self.vecino.get(ruta).status_code, 403)
+        self.assertEqual(self.caseta.get(ruta).json(), [{"id": self.casa.pk, "codigo": self.casa.codigo}])
+        destino = Casa.objects.create(colonia=self.colonia, codigo="B2")
+        Vehiculo.objects.create(colonia=self.colonia, casa=self.casa, responsable=self.persona, placa="ABC123")
+        datos = {"conductor": "Visita de prueba", "placa": "abc123", "personas": 2,
+                 "operacion": str(uuid4()), "marca_modelo": "Auto", "color": "Azul", "casa_destino": destino.pk}
+        def enviar(**cambios):
+            return self.caseta.post(ruta, {**datos, "fotos": [foto_prueba(), foto_prueba()], **cambios},
+                                    format="multipart")
+        for cambio in [{"casa_destino": self.otra_casa.pk}, {"placa": ""}, {"conductor": ""},
+                       {"fotos": []}, {"fotos": [foto_prueba() for _ in range(9)]},
+                       {"fotos": [SimpleUploadedFile("falsa.jpg", b"no")] }]:
+            self.assertEqual(enviar(**cambio).status_code, 400)
+        self.assertFalse(RegistroVehicular.objects.exists())
+        respuesta = enviar()
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        self.assertEqual(enviar().json(), respuesta.json())
+        self.assertEqual(enviar(placa="OTRA").status_code, 409)
+        registro = RegistroVehicular.objects.get()
+        self.assertEqual(registro.tipo_acceso, "VISITANTE")
+        self.assertEqual(registro.casa_destino, destino)
+        self.assertEqual(registro.guardia_entrada, self.guardia)
+        self.assertEqual(registro.manual.color, "Azul")
+        self.assertEqual(registro.fotos.count(), 2)
+        self.client.force_login(self.guardia)
+        fotos_url = reverse("fotos_entrada", args=[registro.pk])
+        self.assertContains(self.client.get(fotos_url), "Visita de prueba")
+        self.client.force_login(self.otro)
+        self.assertEqual(self.client.get(fotos_url).status_code, 404)
+        self.assertFalse(Visita.objects.exists())
+        self.assertFalse(RegistroAcceso.objects.exists())
+        with patch.object(FotoEntrada, "save", side_effect=OSError):
+            self.assertEqual(enviar(operacion=str(uuid4())).status_code, 500)
+        self.assertEqual(EntradaManual.objects.count(), 1)
+        self.assertEqual(FotoEntrada.objects.count(), 2)
+        for foto in registro.fotos.all():
+            self.assertTrue(foto.archivo.storage.exists(foto.archivo.name))
 
     def test_semilla_rechaza_base_ajena(self):
         with self.assertRaises(CommandError):

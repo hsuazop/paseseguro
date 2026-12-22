@@ -29,7 +29,24 @@ que usa Django, ejecutá `manage.py test facturacion.test_formatos_comprobante`
 para probar la carga y la generación de vistas previas. Django procesa el archivo
 en el servidor y conserva los bytes originales.
 
-El tesorero puede corregir año y mes antes de **Guardar y aceptar comprobante**.
+### Distribución por mes desde la app
+
+En los envíos del calendario, Tesorería ve el importe que el residente asignó a
+cada mes. La distribución se conserva en `periodos_solicitados` con año, mes
+y monto decimal. Al aprobar se acredita exactamente lo indicado, aunque queden
+meses anteriores pendientes. Si cambió la asignación de la vivienda, falta una
+cuota o un abono supera el saldo, se detiene la aprobación completa. Para
+corregir los meses o importes, rechazá el comprobante y solicitá uno nuevo.
+
+Un abono aprobado deja la cuota en **Pago parcial** hasta cubrirla. Tesorería
+conserva el saldo. En la nueva app se puede volver a abonar al mismo mes sin
+mostrar el remanente. Mientras haya un comprobante en revisión para ese mes,
+el calendario no permite otro envío para esa cuota.
+
+### Solicitudes sin distribución por mes
+
+En los comprobantes tradicionales de un solo mes, el tesorero puede corregir
+año y mes antes de **Guardar y aceptar comprobante**.
 Se aplica el pago al período corregido, se conserva el período original y se
 registra la revisión en auditoría. La aprobación bloquea una segunda aplicación
 o un cambio de período posterior. Un rechazo no registra pagos. Si el monto

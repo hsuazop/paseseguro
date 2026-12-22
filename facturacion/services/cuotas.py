@@ -267,7 +267,7 @@ def conservar_meses_solicitados(casa, desde, usuario):
     for solicitud in solicitudes:
         for periodo in solicitud.periodos_solicitados:
             if (periodo["anio"], periodo["mes"]) >= (desde.year, desde.month):
-                asegurar_cuota(casa=casa, usuario=usuario, **periodo)
+                asegurar_cuota(casa=casa, usuario=usuario, anio=periodo["anio"], mes=periodo["mes"])
 
 
 def actualizar_cuotas_vivienda(casa, desde, importe):

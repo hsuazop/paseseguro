@@ -3,7 +3,18 @@ from core.admin_utils import BaseAdmin, ReadOnlyAdmin
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .models import FotoEntrada, RegistroVehicular, Vehiculo, VehiculoColonia
+from .models import EntradaManual, FotoEntrada, RegistroVehicular, Vehiculo, VehiculoColonia
+
+
+@admin.register(EntradaManual)
+class EntradaManualAdmin(ReadOnlyAdmin):
+    list_display = ("registro", "marca_modelo", "color")
+    search_fields = ("registro__placa", "registro__conductor", "marca_modelo")
+    list_select_related = ("registro",)
+
+    def get_queryset(self, request):
+        from accounts.permissions import colonias_permitidas
+        return super().get_queryset(request).filter(registro__colonia__in=colonias_permitidas(request.user))
 
 
 @admin.register(FotoEntrada)

@@ -221,6 +221,75 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorDetalle'
           description: ''
+  /api/v1/casas/{casa_id}/comprobantes/calendario/:
+    get:
+      operationId: casas_comprobantes_calendario_retrieve
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Meses del año anterior, actual y siguiente con estados y sugerencias
+      parameters:
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Comprobantes
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormularioCalendario'
+          description: ''
+    post:
+      operationId: casas_comprobantes_calendario_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Solicitar una distribución exacta por mes para revisión
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      - in: path
+        name: casa_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Comprobantes
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EnvioCalendarioRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recibido'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
   /api/v1/casas/{casa_id}/comunicados/:
     get:
       operationId: casas_comunicados_list
@@ -301,6 +370,13 @@ paths:
         schema:
           type: integer
         required: true
+      - in: query
+        name: vista
+        schema:
+          type: string
+          enum:
+          - meses
+        description: Ocultar importes parciales y el total si hay abonos.
       tags:
       - Residencia
       security:
@@ -701,6 +777,60 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorDetalle'
           description: ''
+  /api/v1/guardia/visitas/manual/:
+    get:
+      operationId: guardia_visitas_manual_list
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Códigos de viviendas activas para un ingreso sin QR
+      tags:
+      - Guardia
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Destino'
+          description: ''
+    post:
+      operationId: guardia_visitas_manual_create
+      description: Una sesión por dispositivo. No se admite ningún id de usuario del
+        cliente.
+      summary: Registrar visita vehicular sin pase con una o varias fotos privadas
+      parameters:
+      - in: header
+        name: X-CSRFToken
+        schema:
+          type: string
+        description: Token CSRF actual de la misma sesión. Se renueva al iniciar sesión.
+        required: true
+      tags:
+      - Guardia
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VisitaSinPaseRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistroManual'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetalle'
+          description: ''
   /api/v1/guardia/visitas/verificar/:
     post:
       operationId: guardia_visitas_verificar_create
@@ -1080,20 +1210,24 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
         monto_pagado:
           type: string
           format: decimal
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
         saldo:
           type: string
           format: decimal
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
         estado:
           $ref: '#/components/schemas/CuotaEstadoEnum'
       required:
       - anio
       - mes
       - monto_original
+      - monto_pagado
       - saldo
     CuotaEstadoEnum:
       enum:
@@ -1198,6 +1332,16 @@ components:
       required:
       - placa
       - tipo
+    Destino:
+      type: object
+      properties:
+        id:
+          type: integer
+        codigo:
+          type: string
+      required:
+      - codigo
+      - id
     EditarPerfilRequest:
       type: object
       properties:
@@ -1255,14 +1399,9 @@ components:
       - created_at
       - id
       - operacion
-    EnvioRequest:
+    EnvioCalendarioRequest:
       type: object
       properties:
-        periodos:
-          type: string
-          minLength: 1
-          description: Meses consecutivos en formato AAAA-MM separados por coma.
-          maxLength: 2048
         monto:
           type: string
           format: decimal
@@ -1283,6 +1422,41 @@ components:
           maxLength: 80
         comentario:
           type: string
+        abonos:
+          description: Lista JSON de 1 a 36 objetos, por ejemplo [{"periodo":"2027-02","monto":"300.00"}].
+      required:
+      - abonos
+      - archivo
+      - metodo_pago
+      - monto
+    EnvioRequest:
+      type: object
+      properties:
+        monto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          description: Importe en lempiras.
+        metodo_pago:
+          $ref: '#/components/schemas/MetodoPagoEnum'
+        archivo:
+          type: string
+          format: binary
+          description: Una imagen de hasta 128 MB o un PDF de hasta 8 MB.
+        banco:
+          oneOf:
+          - $ref: '#/components/schemas/BancoEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        numero_cuenta:
+          type: string
+          maxLength: 80
+        comentario:
+          type: string
+        periodos:
+          type: string
+          minLength: 1
+          description: Meses consecutivos en formato AAAA-MM separados por coma.
+          maxLength: 2048
       required:
       - archivo
       - metodo_pago
@@ -1309,6 +1483,7 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
         cuotas:
           type: array
           items:
@@ -1353,6 +1528,36 @@ components:
       - enviados
       - meses
       - metodos
+    FormularioCalendario:
+      type: object
+      properties:
+        casa:
+          type: string
+        meses:
+          type: array
+          items:
+            $ref: '#/components/schemas/MesCalendario'
+        metodos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Opcion'
+        bancos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Opcion'
+        enviados:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recibido'
+        actual:
+          type: string
+      required:
+      - actual
+      - bancos
+      - casa
+      - enviados
+      - meses
+      - metodos
     FotoEntradaRequest:
       type: object
       properties:
@@ -1386,6 +1591,38 @@ components:
       required:
       - periodo
       - saldo_centavos
+    MesCalendario:
+      type: object
+      properties:
+        periodo:
+          type: string
+        estado:
+          $ref: '#/components/schemas/MesCalendarioEstadoEnum'
+        monto_centavos:
+          type: integer
+          nullable: true
+      required:
+      - estado
+      - monto_centavos
+      - periodo
+    MesCalendarioEstadoEnum:
+      enum:
+      - DISPONIBLE
+      - VENCIDA
+      - PAGADA
+      - ANULADA
+      - EN_REVISION
+      - PARCIAL
+      - SIN_TARIFA
+      type: string
+      description: |-
+        * `DISPONIBLE` - DISPONIBLE
+        * `VENCIDA` - VENCIDA
+        * `PAGADA` - PAGADA
+        * `ANULADA` - ANULADA
+        * `EN_REVISION` - EN_REVISION
+        * `PARCIAL` - PARCIAL
+        * `SIN_TARIFA` - SIN_TARIFA
     MesEnum:
       enum:
       - 1
@@ -1592,6 +1829,17 @@ components:
         * `PENDIENTE` - Pendiente de revisión
         * `APROBADO` - Aprobado
         * `RECHAZADO` - Rechazado
+    RegistroManual:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        fecha_entrada:
+          type: string
+          format: date-time
+      required:
+      - id
     RegistroRequest:
       type: object
       properties:
@@ -1663,6 +1911,54 @@ components:
       required:
       - csrf
       - demo_local
+    VisitaSinPaseRequest:
+      type: object
+      properties:
+        operacion:
+          type: string
+          format: uuid
+        conductor:
+          type: string
+          minLength: 1
+          maxLength: 180
+        identidad_conductor:
+          type: string
+          maxLength: 30
+        placa:
+          type: string
+          minLength: 1
+          maxLength: 20
+        marca_modelo:
+          type: string
+          default: ''
+          maxLength: 100
+        color:
+          type: string
+          default: ''
+          maxLength: 40
+        casa_destino:
+          type: integer
+          minimum: 1
+        personas:
+          type: integer
+          maximum: 32767
+          minimum: 1
+        observaciones:
+          type: string
+          maxLength: 1000
+        fotos:
+          type: array
+          items:
+            type: string
+            format: binary
+          description: Repetir fotos por cada JPG, PNG o WebP de hasta 8 MB.
+          maxItems: 8
+          minItems: 1
+      required:
+      - conductor
+      - fotos
+      - operacion
+      - placa
     Vivienda:
       type: object
       properties:

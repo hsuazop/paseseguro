@@ -20,6 +20,7 @@ from facturacion.models import ComprobantePago, ComprobanteCuota, CuotaMensual, 
 from residentes.models import ComprobanteInscripcion
 from .cuotas import asegurar_cuota, distribuir_pago_tesoreria, validar_monto_meses, validar_orden_comprobante, calendario_comprobante
 from .pagos import registrar_pago
+from .abonos import aplicaciones_por_mes, validar_seleccion
 
 
 def registrar_comprobante_residente(*, casa, usuario, form):
@@ -37,13 +38,24 @@ def registrar_comprobante_residente(*, casa, usuario, form):
             ).exists()
             if not vigente:
                 raise PermissionDenied
-            form.calendario = calendario_comprobante(form.cuotas_residente.select_for_update())
-            validar_orden_comprobante(seleccion, form.calendario)
-            ids = [asegurar_cuota(casa=casa, anio=anio, mes=mes, usuario=usuario).pk for anio, mes in seleccion]
+            distribuido = form.abonos is not None
+            validar_seleccion(casa, seleccion, distribuido=distribuido)
+            solicitados = [{"anio": a, "mes": m} for a, m in seleccion]
+            if distribuido:
+                for periodo in solicitados:
+                    periodo["monto"] = str(form.abonos[periodo["anio"], periodo["mes"]])
+            else:
+                form.calendario = calendario_comprobante(form.cuotas_residente.select_for_update())
+                validar_orden_comprobante(seleccion, form.calendario)
+            ids = [asegurar_cuota(casa=casa, anio=anio, mes=mes, usuario=usuario,
+                                  permitir_atrasos=distribuido).pk for anio, mes in seleccion]
             elegidas = list(CuotaMensual.objects.select_for_update().filter(pk__in=ids).order_by("anio", "mes"))
             if any(c.estado in (CuotaMensual.Estado.PAGADA, CuotaMensual.Estado.ANULADA) for c in elegidas):
                 raise ValidationError("Una cuota cambió de estado. Revisa los meses seleccionados.")
-            validar_monto_meses(form.cleaned_data["monto"], [c.saldo for c in elegidas])
+            if distribuido:
+                aplicaciones_por_mes(elegidas, solicitados, form.cleaned_data["monto"])
+            else:
+                validar_monto_meses(form.cleaned_data["monto"], [c.saldo for c in elegidas])
             periodos = ", ".join(c.periodo for c in elegidas)
             comprobante = form.save(commit=False)
             comprobante.casa = casa
@@ -51,7 +63,7 @@ def registrar_comprobante_residente(*, casa, usuario, form):
             comprobante.responsable = casa.responsable_actual
             comprobante.enviado_por = usuario
             comprobante.fecha_pago = timezone.localdate()
-            comprobante.periodos_solicitados = [{"anio": a, "mes": m} for a, m in seleccion]
+            comprobante.periodos_solicitados = solicitados
             comprobante.full_clean(exclude=("cuotas",))
             comprobante.save()
             ComprobanteCuota.objects.bulk_create([ComprobanteCuota(comprobante=comprobante, cuota=c) for c in elegidas])
@@ -159,9 +171,9 @@ def _aplicar_revision(item, datos, usuario):
     if not item.periodos_solicitados:
         item.periodos_solicitados = anteriores
     anio, mes = datos.get('anio'), datos.get('mes')
-    if len(item.periodos_solicitados) > 1 and (anio or mes):
+    if (item.tiene_distribucion or len(item.periodos_solicitados) > 1) and (anio or mes):
         raise ValidationError("Este comprobante se revisa con los meses seleccionados por el residente.")
-    if not anio and not mes and not anteriores and len(item.periodos_solicitados) == 1 and datos['estado'] == ComprobantePago.Estado.APROBADO:
+    if not item.tiene_distribucion and not anio and not mes and not anteriores and len(item.periodos_solicitados) == 1 and datos['estado'] == ComprobantePago.Estado.APROBADO:
         periodo = item.periodos_solicitados[0]
         anio, mes = periodo['anio'], periodo['mes']
     if datos["estado"] == ComprobantePago.Estado.APROBADO:
@@ -171,7 +183,11 @@ def _aplicar_revision(item, datos, usuario):
         aviso = aviso_cuotas_pagadas(item, seleccionadas)
         if aviso:
             raise ValidationError("%(mensaje)s", code="cuotas_ya_pagadas", params=aviso)
-        if usuario.rol == "TESORERO":
+        if item.tiene_distribucion:
+            if not Casa.objects.select_for_update().filter(pk=item.casa_id, activa=True,
+                    colonia_id=item.colonia_id, responsable_actual_id=item.responsable_id).exists():
+                raise ValidationError("La asignación de la vivienda cambió. Revisá el comprobante.")
+        elif usuario.rol == "TESORERO":
             originales = [(p["anio"], p["mes"]) for p in anteriores]
             seleccion = [(anio, mes)] if anio and mes else originales
             calendario = calendario_comprobante(historial)
@@ -191,19 +207,22 @@ def _aplicar_revision(item, datos, usuario):
     if datos['estado'] == ComprobantePago.Estado.APROBADO:
         cuotas = list(CuotaMensual.objects.select_for_update().filter(comprobantes=item, saldo__gt=0,
             responsable_id=item.responsable_id, colonia_id=item.colonia_id).exclude(estado=CuotaMensual.Estado.ANULADA).order_by('anio', 'mes', 'pk'))
-        restante = item.monto
-        if len(item.periodos_solicitados) > 1:
-            if [{'anio': c.anio, 'mes': c.mes} for c in cuotas] != sorted(item.periodos_solicitados, key=lambda p: (p['anio'], p['mes'])):
-                raise ValidationError("Una de las cuotas seleccionadas ya no está disponible. Revisa los saldos antes de aprobar.")
-            validar_monto_meses(restante, [c.saldo for c in cuotas])
-        aplicaciones = []
-        for cuota in cuotas:
-            monto = min(cuota.saldo, restante)
-            if monto > Decimal('0'):
-                aplicaciones.append({'cuota_id': cuota.pk, 'monto': monto})
-                restante -= monto
-        if restante > 0:
-            raise ValidationError('El monto supera el saldo disponible del período seleccionado. No se registró ningún pago.')
+        if item.tiene_distribucion:
+            aplicaciones = aplicaciones_por_mes(cuotas, item.periodos_solicitados, item.monto)
+        else:
+            restante = item.monto
+            if len(item.periodos_solicitados) > 1:
+                if [{'anio': c.anio, 'mes': c.mes} for c in cuotas] != sorted(item.periodos_solicitados, key=lambda p: (p['anio'], p['mes'])):
+                    raise ValidationError("Una de las cuotas seleccionadas ya no está disponible. Revisa los saldos antes de aprobar.")
+                validar_monto_meses(restante, [c.saldo for c in cuotas])
+            aplicaciones = []
+            for cuota in cuotas:
+                monto = min(cuota.saldo, restante)
+                if monto > Decimal('0'):
+                    aplicaciones.append({'cuota_id': cuota.pk, 'monto': monto})
+                    restante -= monto
+            if restante > 0:
+                raise ValidationError('El monto supera el saldo disponible del período seleccionado. No se registró ningún pago.')
         item.pago = registrar_pago(casa=item.casa, responsable=item.responsable, fecha_pago=item.fecha_pago,
             monto_total=item.monto, metodo_pago=item.metodo_pago, referencia=item.referencia,
             observaciones=f'Generado al aprobar comprobante #{item.pk}.', aplicaciones=aplicaciones, usuario=usuario)

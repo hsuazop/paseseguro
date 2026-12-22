@@ -26,10 +26,10 @@
 {% if not comprobante.pago_id and comprobante.estado != 'APROBADO' %}{% include 'facturacion/archivo_reemplazo.html' with revision=form only %}{% endif %}
 </div>
 <p>Comentario del residente: {{ comprobante.comentario|default:'Sin comentario' }}</p>
-<p>Meses solicitados: {% for p in comprobante.periodos_solicitados %}{{ p.mes }}/{{ p.anio|stringformat:"d" }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+<p>Meses solicitados: {% for p in comprobante.periodos_solicitados %}{{ p.mes }}/{{ p.anio|stringformat:"d" }}{% if p.monto %} · <strong>{{ p.monto|moneda }}</strong>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
 <p>Meses registrados: {% for cuota in comprobante.cuotas.all %}{{ cuota.periodo }} (cuota de {{ cuota.monto_original|moneda }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>
 {% if not comprobante.pago_id and comprobante.estado != 'APROBADO' %}
-  {% for field in form %}{% if field.name != "archivo_reemplazo" %}{% if comprobante.periodos_solicitados|length <= 1 or field.name != "anio" and field.name != "mes" %}<div class="mb-3">{{ field.label_tag }}{{ field }}</div>{% endif %}{% endif %}{% endfor %}
+  {% for field in form %}{% if field.name != "archivo_reemplazo" %}{% if not comprobante.tiene_distribucion and comprobante.periodos_solicitados|length <= 1 or field.name != "anio" and field.name != "mes" %}<div class="mb-3">{{ field.label_tag }}{{ field }}</div>{% endif %}{% endif %}{% endfor %}
   <button class="btn btn-success">Guardar revisión y registrar si se aprueba</button></form>
 {% else %}<p>Este comprobante ya generó un pago. Su período no se puede modificar desde esta solicitud.</p>{% endif %}
 {% if comprobante.pago_id %}<a class="btn btn-outline-success" href="{% url 'recibo_detalle' comprobante.pago_id %}">Ver recibo</a>{% endif %}

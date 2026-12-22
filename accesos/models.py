@@ -149,6 +149,14 @@ class RegistroVehicular(TimeStampedModel):
         return f"{self.placa} - {self.fecha_entrada:%d/%m/%Y %H:%M}"
 
 
+class EntradaManual(models.Model):
+    """Datos adicionales de una visita sin pase registrada desde caseta."""
+    operacion = models.UUIDField(primary_key=True, editable=False)
+    registro = models.OneToOneField(RegistroVehicular, on_delete=models.PROTECT, related_name="manual")
+    marca_modelo = models.CharField(max_length=100, blank=True)
+    color = models.CharField(max_length=40, blank=True)
+
+
 class FotoEntrada(TimeStampedModel):
     registro = models.ForeignKey(RegistroVehicular, on_delete=models.PROTECT, related_name="fotos")
     archivo = models.FileField(upload_to=ruta_foto_entrada, storage=almacenamiento_fotos_entrada)

@@ -374,6 +374,10 @@ class ComprobantePago(DatosBancariosPago, TimeStampedModel):
         return f"Comprobante #{self.pk or 'nuevo'} - {self.casa}"
 
     @property
+    def tiene_distribucion(self):
+        return any("monto" in p for p in self.periodos_solicitados)
+
+    @property
     def es_imagen(self):
         return self.archivo.name.lower().endswith(EXTENSIONES_IMAGEN_GUARDADA)
 

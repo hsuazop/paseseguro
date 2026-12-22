@@ -340,10 +340,11 @@ class ComprobantePagoForm(DatosComprobanteForm, PeriodosPagoForm):
         fields = ("monto", "metodo_pago", "banco", "numero_cuenta", "archivo", "comentario")
         labels = ETIQUETAS_CUENTA_PAGO
 
-    def __init__(self, *args, permitir_atrasos=False, **kwargs):
+    def __init__(self, *args, permitir_atrasos=False, abonos=None, **kwargs):
         from .services.cuotas import calendario_comprobante
         super().__init__(*args, **kwargs)
         self.permitir_atrasos = permitir_atrasos
+        self.abonos = abonos
         self.cuotas_residente = self.cuotas_queryset
         if self.casa:
             self.cuotas_residente = CuotaMensual.objects.filter(
@@ -364,6 +365,11 @@ class ComprobantePagoForm(DatosComprobanteForm, PeriodosPagoForm):
         if "periodos" not in self.data and data.get("anio") and data.get("mes"):
             data["periodos"] = [(data["anio"], data["mes"])]
         if not data.get("periodos"):
+            return data
+        if self.abonos is not None:
+            # El calendario valida cada importe bajo bloqueo al registrar el envío.
+            if sorted(self.abonos) != data["periodos"] or sum(self.abonos.values()) != data.get("monto"):
+                self.add_error("periodos", "La distribución por mes debe coincidir con el comprobante.")
             return data
         campo = "periodos" if "periodos" in self.data else "mes"
         try:

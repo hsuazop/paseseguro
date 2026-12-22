@@ -67,6 +67,8 @@ Las rutas de esta tabla son relativas a `/api/v1/`. En los listados se recibe un
 | GET | `sesion/` | Ambos | Perfil vigente, residencial, casas y día local |
 | DELETE | `sesion/` | Ambos | Cierre con estado 204 |
 | GET | `casas/{casa_id}/cuenta/` | Residente | Saldo total del responsable en esa residencial y hasta 24 cuotas sin anuladas |
+| GET | `casas/{casa_id}/cuenta/?vista=meses` | Residente | Resumen con importes nulos para cuotas parciales. El total también es nulo si hay alguna cuota parcial, incluso fuera de las últimas 24 |
+| GET y POST | `casas/{casa_id}/comprobantes/calendario/` | Residente | Calendario de tres años y comprobante con importes por mes |
 | GET | `casas/{casa_id}/comprobantes/` | Residente | Casa, meses disponibles con saldo en centavos, métodos, bancos y últimos 20 envíos propios para esa casa |
 | POST | `casas/{casa_id}/comprobantes/` | Residente | Envío para revisión de Tesorería con estado 201 y comprobante pendiente |
 | GET, POST | `casas/{casa_id}/perfil/` | Residente | Ver y modificar los datos de mi cuenta |
@@ -80,6 +82,7 @@ Las rutas de esta tabla son relativas a `/api/v1/`. En los listados se recibe un
 | DELETE | `casas/{casa_id}/visitas/{id}/` | Residente | Desactivación lógica, estado 204 |
 | POST | `guardia/visitas/verificar/` | Guardia | Identidad de la visita, casa y vigencia, sin consumir usos |
 | POST | `guardia/visitas/{id}/ingresos/` | Guardia | Registro con foto y aviso en cola para el creador del pase |
+| GET y POST | `guardia/visitas/manual/` | Guardia | Viviendas activas por código y registro de visita vehicular sin QR |
 | GET | `casas/{casa_id}/sos/` | Residente | Hasta 20 alertas propias |
 | POST | `casas/{casa_id}/sos/` | Residente | Alerta y avisos en cola para guardias habilitados de la residencial, estado 201 |
 | GET | `guardia/sos/` | Guardia | Hasta 100 alertas abiertas con casa y residente |
@@ -121,9 +124,29 @@ Cuando `tiene_imagen` es verdadero, consultá `imagen/` bajo el identificador de
 - Para registrar, enviá `multipart/form-data` con `foto` (JPG, PNG o WebP, hasta 8 MB) y `operacion` (UUID nuevo para cada ingreso). La caseta confirma el registro tras recibir la respuesta. Si hay incertidumbre, repetí la misma operación con el mismo guardia y el mismo UUID. Recibirás el registro existente. No generés otro UUID para reintentar.
 - `visitas/servicios.py` bloquea el pase en PostgreSQL, comprueba nuevamente su vigencia y agrupa el ingreso, el uso y la cola en una transacción. Un escaneo por sí solo nunca genera un aviso.
 
-### Subir comprobante
+### Visita vehicular sin QR
 
-En Flutter el residente puede iniciar el envío en **Inicio** o **Cuenta**. Consultá primero `GET casas/{casa_id}/comprobantes/`. El campo `meses` parte del primer mes pendiente o del siguiente disponible. La consulta calcula importes según cuotas y tarifas vigentes sin generar cargos. Si la lista está vacía, consultá a Tesorería. Para cada método o banco usá el valor de `codigo`.
+Desde **Caseta** o **Ingresos**, el guardia puede registrar una visita sin pase. El GET devuelve solamente `id` y `codigo` de las viviendas activas de su residencial. El registro es una anotación en la bitácora vehicular. El guardia comprueba la autorización antes de confirmar la entrada.
+
+Enviá un POST multipart con CSRF, `operacion` (UUID nuevo por ingreso), `conductor`, `placa` y entre 1 y 8 partes llamadas `fotos`, cada una en JPG, PNG o WebP de hasta 8 MB. Son opcionales `identidad_conductor`, `personas`, `casa_destino` (id), `marca_modelo`, `color` y `observaciones`. El servidor determina guardia, hora, residencial y tipo visitante. Una placa registrada a nombre de un residente no sustituye el destino seleccionado.
+
+La respuesta 200 devuelve `id` y `fecha_entrada`. Ante un corte, repetí la misma operación con los mismos datos y archivos. El UUID impide duplicar la entrada. Un conflicto 409 se revisa en el historial. Las fotos usan el almacenamiento privado de entradas. Este flujo no crea pases ni dispara la notificación del creador de un QR.
+
+### Subir comprobante en dos pasos
+
+1. Consultá `GET casas/{casa_id}/comprobantes/calendario/`. El campo `actual` indica el mes en Honduras, con formato AAAA-MM. Los 36 registros de `meses` incluyen el año anterior, el actual y el siguiente. La lectura no crea cuotas. Preseleccioná el mes actual solo si está disponible. Conservá la selección al cambiar de año.
+2. Permití elegir meses no consecutivos en estado `DISPONIBLE`, `VENCIDA` o `PARCIAL`. Para los dos primeros se sugiere `monto_centavos`. En el último se muestra «Pago parcial» y se deja el importe en blanco para que el residente indique el abono. Los estados `EN_REVISION`, `PAGADA`, `ANULADA` y `SIN_TARIFA` no admiten selección.
+3. Enviá a la misma ruta un POST multipart con CSRF, `archivo`, `monto`, `metodo_pago` y un solo campo `abonos` con una lista JSON. Aplican los mismos límites de adjuntos y campos de banco y comentario que en el formulario anterior. Para un total de L 1,000.00, el valor de `abonos` podría ser el siguiente.
+
+```json
+[{"periodo":"2026-12","monto":"300.00"},{"periodo":"2027-02","monto":"700.00"}]
+```
+
+Cada mes debe ser único. Los importes positivos de hasta dos decimales deben sumar el total y estar dentro de los saldos vigentes. El servidor comprueba la vivienda y las cuotas en la transacción y vuelve a validar los montos al aprobar. Un envío 201 queda en revisión. Ante un corte, consultá los envíos antes de repetirlo. Si la nueva ruta no existe, evitá enviar la selección por la ruta antigua porque su regla de aplicación es distinta.
+
+### Compatibilidad con comprobantes anteriores
+
+Los APK anteriores consultan `GET casas/{casa_id}/comprobantes/`. El campo `meses` parte del primer mes pendiente o del siguiente disponible. La consulta calcula importes según cuotas y tarifas vigentes sin generar cargos. Si la lista está vacía, consultá a Tesorería. Para cada método o banco usá el valor de `codigo`.
 
 Usá `POST` en la misma ruta, con sesión, CSRF y `multipart/form-data`. El cliente envía un archivo por solicitud. El límite para fotos es de 128 MB y para PDF es de 8 MB. El servidor normaliza el nombre. Usá únicamente archivos ficticios en la demo.
 
@@ -208,6 +231,10 @@ $env:PG_BIN = 'C:\Program Files\PostgreSQL\17\bin'
 ```
 
 ## Mantenimiento y salida gradual
+
+Para desplegar el calendario y las visitas manuales, verificá antes el respaldo recuperable de PostgreSQL, multimedia y fotos privadas. Revisá el plan de migración. `accesos.0006_entrada_manual` crea una tabla adicional, sin actualizar las entradas históricas. Los importes por período se guardan en el JSON existente de los nuevos comprobantes. No se convierten ni recalculan pagos anteriores.
+
+Aplicá la migración y actualizá los procesos de Django antes de entregar el APK. Verificá en un entorno de pruebas el historial anterior, las fotos privadas, la revisión de solicitudes antiguas y los nuevos importes. Si se necesita detener el lanzamiento, bloqueá las dos rutas nuevas y conservá la tabla, los registros y los adjuntos. Mantené el código de revisión que entiende los importes mientras existan comprobantes distribuidos. Una reversión de la migración eliminaría los detalles nuevos.
 
 - Las rutas están en `api/v1/urls.py`. El control de acceso común vive en `base.py`. Cada módulo agrupa serializadores, validación y vistas de un área. Las reglas compartidas con el portal permanecen en los servicios de dominio.
 - Cada nueva operación necesita pruebas de rol, dos residenciales, respuesta y errores, junto con el esquema actualizado. Los cambios incompatibles requieren otra versión de ruta.
